@@ -9279,7 +9279,7 @@ const gySyncLoaders={
 function gySyncBaseKey(raw){return String(raw).replace(/^gy_saas_tenant_[a-z0-9-]+::/,'')}
 window.__gyAppHot=function(raw){const b=gySyncBaseKey(raw);if(gyScopedKey(b)!==String(raw))return 'skip';return Object.prototype.hasOwnProperty.call(gySyncLoaders,b)?'hot':'cold'};
 window.__gyAppRefresh=function(keys){for(const raw of keys){const b=gySyncBaseKey(raw);if(gyScopedKey(b)===String(raw))gySyncLoaders[b]?.()}render()};
-window.__gyAppBusy=function(){return !!modal||!!gyNoticeOpen};
+window.__gyAppBusy=function(){return !!modal||!!gyNoticeOpen||!!document.querySelector('.sheet-overlay,.gyse-overlay')};
 function gyNewOrderId(n){const tag=window.__gySyncDeviceTag?.()||'';return 'GY-'+n+(tag?'-'+tag:'')}
 /* Rahbar ilovaga birinchi marta o‘z Telegram ID’si bilan kirganda ishxona “ulangan” bo‘ladi (sinov muddati shu kundan boshlanadi). */
 setTimeout(()=>{try{
@@ -9290,6 +9290,85 @@ setTimeout(()=>{try{
  if(c.planId==='trial'){c.subscriptionPending=false;c.subscriptionStart=dateKey();c.expires=gySubDate(c.planDays||gySubPlan(c)?.days||15)}
  gySaasLog(c.id,'Rahbar ilovaga ulandi');gySaasWrite();render();
 }catch(e){console.warn(e)}},0);
+/* ---- Xodimni tahrirlash (Super Admin → Ishxona → Xodim profili) ---- */
+const gySeOrigDetail=gySaasStaffDetailPage;
+gySaasStaffDetailPage=function(){
+ const html=gySeOrigDetail();const c=gySaasCompany(gySaasSelected);
+ const person=c?gySaasLoadStaff(c.id).find(x=>String(x.id)===String(gySaasStaffDetailId)):null;
+ if(!person)return html;
+ const off=person.active===false;
+ return html+`<div class="gyse-actions">${off?`<p class="gyse-off">${ic('clock','small')} Bu xodim o‘chirib qo‘yilgan — ilovaga kira olmaydi.</p>`:''}<button type="button" class="btn primary full" data-gyse-edit>${ic('gear','small')} Tahrirlash</button></div>`;
+};
+function gySeKey(cid){return cid==='main'?GY_STAFF_LOCAL_KEY:'gy_saas_tenant_'+cid+'::'+GY_STAFF_LOCAL_KEY}
+function gySeSaveRows(c,next,logText){
+ gySaasNativeSet(gySeKey(c.id),JSON.stringify(next));
+ if(c.id===gySaasContext.companyId||c.id==='main'&&gySaasContext.companyId==='main')gyStaffRows=next;
+ gySaasLog(c.id,logText);gySaasWrite();
+}
+function gySeOpen(){
+ const c=gySaasCompany(gySaasSelected);if(!c)return;
+ const rows=gySaasLoadStaff(c.id),p=rows.find(x=>String(x.id)===String(gySaasStaffDetailId));if(!p)return;
+ const leader=p.id==='tenant-leader',sec=new Set(p.sections||[]),rights=new Set(Array.isArray(p.rights)?p.rights:['view','edit']);
+ const roleOpts=Object.entries(gyStaffRoles).map(([k,r])=>`<option value="${esc(k)}" ${p.role===k?'selected':''}>${esc(r.label)}</option>`).join('');
+ const secChips=gyStaffStages.map(([k,l])=>{const allowed=c.features?.includes(k)!==false;return `<label class="gyse-chip ${allowed?'':'is-off'}"><input type="checkbox" data-gyse-sec="${esc(k)}" ${sec.has(k)&&allowed?'checked':''} ${allowed?'':'disabled'}><span>${esc(l)}</span></label>`}).join('');
+ const rightChips=gyStaffRights.map(([k,l])=>`<label class="gyse-chip"><input type="checkbox" data-gyse-right="${esc(k)}" ${rights.has(k)?'checked':''}><span>${esc(l)}</span></label>`).join('');
+ const el=document.createElement('div');el.className='sheet-overlay gyse-overlay';el.style.zIndex='120';
+ el.innerHTML=`<section class="sheet" role="dialog" aria-modal="true" aria-label="Xodimni tahrirlash"><div class="sheet-handle"></div>
+ <div class="sheet-header"><div><h2>Xodimni tahrirlash</h2><p>${esc(c.name)}</p></div><button type="button" class="icon-btn" data-gyse-close aria-label="Yopish">${ic('close')}</button></div>
+ <div class="sheet-body gyse-body">
+  <div class="field"><label for="gyseName">Ism-familiya</label><input id="gyseName" maxlength="100" value="${esc(p.name||'')}"></div>
+  <div class="field"><label for="gyseRole">Lavozimi</label><select id="gyseRole">${roleOpts}</select></div>
+  <div class="field"><label for="gyseTg">Telegram ID</label><input id="gyseTg" inputmode="numeric" maxlength="20" value="${esc(p.telegramId||'')}" ${leader?'disabled':''} placeholder="Masalan: 5123456789">${leader?'<small class="muted">Rahbarning ID’si ishxona sozlamalarida o‘zgartiriladi.</small>':''}</div>
+  <h3 class="gyse-h">Bo‘limlar <small>— xodim qaysi bo‘limlarni ko‘radi</small></h3><div class="gyse-chips">${secChips}</div>
+  <h3 class="gyse-h">Huquqlar <small>— bo‘limlarda nima qila oladi</small></h3><div class="gyse-chips">${rightChips}</div>
+  <label class="gyse-switch"><input type="checkbox" id="gyseActive" ${p.active===false?'':'checked'}><span><strong>Faol</strong><small>O‘chirilsa, xodim ilovaga kira olmaydi (ma’lumotlari saqlanib qoladi)</small></span></label>
+  ${leader?'':`<button type="button" class="btn outline full gyse-del" data-gyse-delete>${ic('trash','small')} Xodimni butunlay o‘chirish</button>`}
+ </div>
+ <div class="sheet-footer gyse-foot"><button type="button" class="btn outline" data-gyse-close>Bekor qilish</button><button type="button" class="btn primary" data-gyse-save>${ic('check','small')} Saqlash</button></div></section>`;
+ document.body.append(el);
+ el.addEventListener('click',async e=>{
+  if(e.target===el||e.target.closest('[data-gyse-close]')){el.remove();return}
+  if(e.target.closest('[data-gyse-delete]')){
+   if(!(await gynConfirm(`${p.name||'Xodim'} ro‘yxatdan o‘chirilsinmi? U ilovaga kira olmay qoladi.`,'Xodimni o‘chirish')))return;
+   const now=gySaasLoadStaff(c.id);gySeSaveRows(c,now.filter(x=>String(x.id)!==String(p.id)),`${p.name||'Xodim'} o‘chirildi`);
+   el.remove();gySaasScreen='detail';render();notify('Xodim o‘chirildi','success');return;
+  }
+  if(!e.target.closest('[data-gyse-save]'))return;
+  const name=el.querySelector('#gyseName').value.trim(),role=el.querySelector('#gyseRole').value,tg=leader?String(p.telegramId||''):el.querySelector('#gyseTg').value.trim();
+  if(name.length<2)return notify('Ismni kiriting','error');
+  if(tg&&!/^\d{4,20}$/.test(tg))return notify('Telegram ID faqat raqamlardan iborat bo‘lishi kerak','error');
+  const now=gySaasLoadStaff(c.id);
+  if(tg&&now.some(x=>String(x.id)!==String(p.id)&&String(x.telegramId||'')===tg))return notify('Bu Telegram ID boshqa xodimga biriktirilgan','error');
+  const sections=[...el.querySelectorAll('[data-gyse-sec]:checked')].map(x=>x.dataset.gyseSec);
+  const rightsNew=[...el.querySelectorAll('[data-gyse-right]:checked')].map(x=>x.dataset.gyseRight);
+  if(!rightsNew.includes('view')&&sections.length)rightsNew.unshift('view');
+  const active=el.querySelector('#gyseActive').checked;
+  const next=now.map(x=>String(x.id)===String(p.id)?{...x,name,role:gyStaffRoles[role]?role:x.role,telegramId:tg,sections,rights:rightsNew,active,demo:false}:x);
+  gySeSaveRows(c,next,`${name}: ruxsatlar yangilandi`);
+  el.remove();render();notify('Saqlandi','success');
+ });
+ el.querySelector('#gyseRole').addEventListener('change',e=>{const r=gyStaffRoles[e.target.value];if(!r)return;el.querySelectorAll('[data-gyse-sec]').forEach(x=>{if(!x.disabled)x.checked=r.sections.includes(x.dataset.gyseSec)})});
+}
+document.addEventListener('click',e=>{if(e.target.closest('[data-gyse-edit]')){e.preventDefault();gySeOpen()}});
+(()=>{const st=document.createElement('style');st.id='gy-staff-edit-style';st.textContent=`
+.gyse-actions{margin:12px 0 0;display:grid;gap:10px}
+.gyse-off{margin:0;padding:10px 12px;border-radius:12px;background:var(--amber-bg,#fff5df);color:var(--amber,#a36614);font-size:.86rem;display:flex;gap:8px;align-items:center}
+.gyse-body{display:grid;gap:14px}
+.gyse-h{margin:4px 0 0;font-size:.95rem}.gyse-h small{font-weight:500;color:var(--muted)}
+.gyse-chips{display:flex;flex-wrap:wrap;gap:8px}
+.gyse-chip{position:relative;display:inline-flex;cursor:pointer}
+.gyse-chip input{position:absolute;opacity:0;pointer-events:none}
+.gyse-chip span{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:.86rem;font-weight:600}
+.gyse-chip input:checked+span{background:var(--blue-lt);border-color:var(--blue);color:var(--blue)}
+.gyse-chip input:checked+span::after{content:"✓";margin-left:6px}
+.gyse-chip input:focus-visible+span{outline:2px solid var(--blue);outline-offset:2px}
+.gyse-chip.is-off span{opacity:.4;cursor:not-allowed}
+.gyse-switch{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:14px;background:var(--soft);cursor:pointer}
+.gyse-switch input{width:22px;height:22px;margin-top:2px;accent-color:var(--blue)}
+.gyse-switch span{display:grid;gap:3px}.gyse-switch small{color:var(--muted);font-size:.8rem}
+.gyse-del{color:var(--red)!important;border-color:var(--red-bg)!important}
+.gyse-foot{display:flex!important;gap:10px}.gyse-foot>*{flex:1}
+`;document.head.append(st)})();
 
 })();
 </script>
