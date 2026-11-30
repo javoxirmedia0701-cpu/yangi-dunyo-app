@@ -4008,9 +4008,29 @@ body:has(.gy-company-create-overlay){overflow:hidden}
 (()=>{'use strict';
 // Android content:// yoki bloklangan brauzer xotirasi uchun xavfsiz saqlash qatlami.
 // Oddiy HTTPS brauzerida original localStorage ishlatiladi; eski ma'lumotlarga tegilmaydi.
+
+const ydServer = new URLSearchParams(location.search).get('server') === '1';
+let ydRepository = null;
+let ydBusy = false;
+async function ydWrite(method, value) {
+ if (ydBusy || !ydRepository) return;
+ ydBusy = true;
+ try {
+   const result = await ydRepository[method](value);
+   orders = [result, ...orders.filter(row => row.id !== result.id)];
+   customerPrefillId = null;
+   closeModal();
+   render();
+   notify('Saqlandi','success');
+ } catch (error) {
+   notify(error.message || 'Serverga saqlab bo‘lmadi','error');
+ } finally { ydBusy = false; }
+}
+
 const gyTransientMap=new Map();
 let gyPersistentStore=null;
 try{
+ if (ydServer) throw new Error('Server rejimi');
  const nativeStorage=window.localStorage;
  const probe='__gy_storage_test_2026__';
  nativeStorage.setItem(probe,'1');
@@ -4765,6 +4785,7 @@ function gyItemHistoryMarkup(o,allowPack=false){
  }).join('')}</div></details>`;
 }
 function persist(){
+ if (ydServer) { notify('Bu amal hali serverga ulanmagan','error'); return false; }
  const previousCustomers=JSON.stringify(customers),beforeOrders=localStorage.getItem(STORAGE),beforeCustomers=localStorage.getItem(CUSTOMERS_STORAGE);
  try{ orders.forEach(gyEnsureItemHistory);synchronizeCustomers();localStorage.setItem(STORAGE,JSON.stringify(orders));localStorage.setItem(CUSTOMERS_STORAGE,JSON.stringify(customers));try{gyWorkOrderLog(beforeOrders)}catch(_e){}return true}
  catch(e){customers=JSON.parse(previousCustomers);try{if(beforeOrders===null)localStorage.removeItem(STORAGE);else localStorage.setItem(STORAGE,beforeOrders);if(beforeCustomers===null)localStorage.removeItem(CUSTOMERS_STORAGE);else localStorage.setItem(CUSTOMERS_STORAGE,beforeCustomers)}catch(_){}notify('Mijoz va buyurtmani saqlab bo‘lmadi','error');return false}
@@ -7747,6 +7768,16 @@ function saveItems(){
   }
  }
  if(!items.length){notify('Kamida bitta buyumni tanlang');return}
+ if (ydServer) {
+   const draft = {...o, items, stage:o.stage==='pickup'?'received':o.stage};
+   if(modal.editing){
+     draft.address=document.querySelector('#editAddress').value.trim();
+     if(!draft.address){notify('Manzil kiritilishi kerak');return}
+     draft.extraPhone=document.querySelector('#editExtraPhone').value.trim();
+     draft.note=document.querySelector('#editNote').value.trim();
+   }
+   return ydWrite('update',draft);
+ }
  if(modal.editing){
   const address=document.querySelector('#editAddress').value.trim();
   if(!address){notify('Manzil kiritilishi kerak');return}
@@ -7786,7 +7817,7 @@ function gyPickupSectionExtraFields(prefix,record){
 function gyPickupReadQty(id){const el=document.getElementById(id);if(!el||!el.value.trim())return null;const n=Number(el.value);return Number.isInteger(n)&&n>=1&&n<=9999?n:NaN}
 function gyPickupExtraValues(prefix){return {visitTime:document.getElementById(prefix+'VisitTime')?.value||'',pickupType:document.getElementById(prefix+'Type')?.value||'Gilam',pickupStatus:document.getElementById(prefix+'Status')?.value||'Yangi',pickupQty:gyPickupReadQty(prefix+'Qty'),extraPhone:document.getElementById(prefix+'ExtraPhone')?.value.trim()||'',extraAddress:document.getElementById(prefix+'ExtraAddress')?.value.trim()||''}}
 function gyPickupMeta(o){let rows=[];if(Number.isInteger(o.pickupQty)&&o.pickupQty>0)rows.push(`<span>${o.pickupQty} ta</span>`);if(o.pickupStatus&&o.pickupStatus!=='Yangi')rows.push(`<span>${esc(o.pickupStatus)}</span>`);return rows.length?`<div class="gy-pickup-meta">${rows.join('')}</div>`:''}
-function gySavePickupOrder(address,phone,extras={}){if(!gyFbValidatePickup(address,phone,false))return false;if(extras.extraPhone&&extras.extraPhone.replace(/\D/g,'').length!==12){notify('Ikkinchi telefon raqamini to‘liq kiriting');return false}if(Number.isNaN(extras.pickupQty)){notify('Soni 1 dan 9999 gacha butun son bo‘lishi kerak');return false}if(!address||!phone){notify('Manzil va raqamni kiriting');return}if(phone.replace(/\D/g,'').length<9){notify('Telefon raqamini tekshiring');return}const max=Math.max(100,...orders.map(o=>Number(o.id.replace(/\D/g,''))||0));const c=(customerPrefillId&&customerById(customerPrefillId)&&customerPhoneKey(customerById(customerPrefillId).phone)===customerPhoneKey(phone)?customerById(customerPrefillId):findCustomerPhone(phone));const created={id:'GY-'+(max+1),customerId:c?.id||null,stage:'pickup',address,phone,extraPhone:extras.extraPhone||c?.extraPhone||'',extraAddress:extras.extraAddress||'',name:c?.name||'',visitTime:extras.visitTime||'',pickupType:extras.pickupType||'Gilam',pickupStatus:extras.pickupStatus||'Yangi',pickupQty:extras.pickupQty??null,driver:'',note:'',location:null,items:[],paid:0,createdAt:Date.now()};orders.unshift(created);if(!persist()){orders.shift();return}customerPrefillId=null;gyNoticeNewOrder(created);render();showToast('Yangi buyurtma qo‘shildi','success',2200)}
+function gySavePickupOrder(address,phone,extras={}){if(!gyFbValidatePickup(address,phone,false))return false;if(extras.extraPhone&&extras.extraPhone.replace(/\D/g,'').length!==12){notify('Ikkinchi telefon raqamini to‘liq kiriting');return false}if(Number.isNaN(extras.pickupQty)){notify('Soni 1 dan 9999 gacha butun son bo‘lishi kerak');return false}if(!address||!phone){notify('Manzil va raqamni kiriting');return}if(phone.replace(/\D/g,'').length<9){notify('Telefon raqamini tekshiring');return}const max=Math.max(100,...orders.map(o=>Number(o.id.replace(/\D/g,''))||0));const c=(customerPrefillId&&customerById(customerPrefillId)&&customerPhoneKey(customerById(customerPrefillId).phone)===customerPhoneKey(phone)?customerById(customerPrefillId):findCustomerPhone(phone));const created={id:'GY-'+(max+1),customerId:c?.id||null,stage:'pickup',address,phone,extraPhone:extras.extraPhone||c?.extraPhone||'',extraAddress:extras.extraAddress||'',name:c?.name||'',visitTime:extras.visitTime||'',pickupType:extras.pickupType||'Gilam',pickupStatus:extras.pickupStatus||'Yangi',pickupQty:extras.pickupQty??null,driver:'',note:'',location:null,items:[],paid:0,createdAt:Date.now()};if(ydServer){created.id=crypto.randomUUID();return ydWrite('create',created)}orders.unshift(created);if(!persist()){orders.shift();return}customerPrefillId=null;gyNoticeNewOrder(created);render();showToast('Yangi buyurtma qo‘shildi','success',2200)}
 
 let washSuccessOrderId=null;
 const washSuccessSparks=[
@@ -8780,6 +8811,58 @@ document.addEventListener('click',e=>{let b=e.target.closest('[data-customer-act
 })();
 
 
+(async()=>{
+if (ydServer) {
+ const app=document.getElementById('app');
+ app.hidden=true;
+ const gate=document.createElement('dialog');
+ gate.innerHTML='<form><h2>Yangi Dunyo</h2><input required type="email" autocomplete="username" placeholder="Email"><input required type="password" autocomplete="current-password" placeholder="Parol"><button>Kirish</button></form><p role="status"></p>';
+ document.body.append(gate);
+ gate.showModal();
+ gate.addEventListener('cancel',e=>e.preventDefault());
+ const message=gate.querySelector('p');
+ const form=gate.querySelector('form');
+ try {
+   const [{createClient},{createOrderRepository}]=await Promise.all([import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'),import('./order-repository.js')]);
+   const db=createClient('https://ezvgbpufwndekjbqwfdm.supabase.co','sb_publishable_lnzpNXs6PFxy_SuwjA3gpQ_GdttIUq0');
+   async function enter(){
+     const {data,error}=await db.from('companies').select('id').eq('active',true).single();
+     if(error) throw error;
+     const repo=createOrderRepository(db,data.id);
+     const user=(await db.auth.getUser()).data.user;
+     if(!user)throw new Error('Qayta kiring');
+     db.auth.onAuthStateChange((_event,session)=>{if(session?.user.id!==user.id) location.reload()});
+     let sequence=0;
+     async function refresh(){
+       const request=++sequence;
+       try {
+         const updated=await repo.list();
+         if(request!==sequence||ydBusy||modal)return;
+         orders=updated;render();
+       }catch(error){notify(error.message,'error')}
+     }
+     const rows=await repo.list();
+     db.channel('yd-app-orders-'+data.id).on('postgres_changes',{event:'*',schema:'public',table:'orders',filter:'company_id=eq.'+data.id},refresh).subscribe(status=>{if(status==='SUBSCRIBED')refresh()});
+     window.addEventListener('online',refresh);
+     window.addEventListener('focus',refresh);
+     customers=[]; orders=rows; ydRepository=repo; view='pickup'; modal=null;
+     render();app.hidden=false;gate.close();
+   }
+   form.onsubmit=async e=>{
+     e.preventDefault();
+     const button=form.querySelector('button');button.disabled=true;
+     try{
+       const {error}=await db.auth.signInWithPassword({email:form.elements[0].value,password:form.elements[1].value});
+       form.elements[1].value='';
+       if(error)throw error;
+       await enter();
+     }catch(error){message.textContent=error.message}finally{button.disabled=false}
+   };
+   const {data}=await db.auth.getSession();
+   if(data.session)await enter();
+ }catch(error){message.textContent=error.message}
+}
+})().catch(console.error);
 })();
 </script>
 
