@@ -4784,6 +4784,19 @@ function gyItemHistoryMarkup(o,allowPack=false){
   return `<div class="gy-item-ledger-row"><div class="gy-item-ledger-top">${m.photo?`<img src="${esc(m.photo)}" alt="Buyum rasmi" loading="lazy">`:`<span class="gy-item-ledger-icon">${ic('package')}</span>`}<div class="gy-item-ledger-copy"><strong>${esc(it.category)} · ${esc(m.subtype||typeLabel(it))}</strong><small>${esc(dims)} · ${money(m.price??it.price)} so‘m</small>${Array.isArray(m.issues)&&m.issues.length?`<span class="gy-item-ledger-fault">${esc(m.issues.map(gylFaultLabel).join(' · '))}</span>`:''}${m.issueNote?`<small>${esc(m.issueNote)}</small>`:''}<small>${esc(dry)} · ${m.packaged?'Qadoqlangan':'Qadoqlanmagan'}</small>${conditions.length?`<small>${esc(conditions.join(' · '))}</small>`:''}${m.dryingNote?`<small>Quritish izohi: ${esc(m.dryingNote)}</small>`:''}${it.receiptState?.note?`<small>Chekdagi izoh: ${esc(it.receiptState.note)}</small>`:''}${Array.isArray(it.receiptState?.issues)&&it.receiptState.issues.length?`<small>Chekdagi holatlar: ${esc(it.receiptState.issues.map(gylFaultLabel).join(' · '))}</small>`:''}${it.receiptState?.beforeImage?`<small>Oldingi rasm saqlangan</small>`:''}${it.receiptState?.afterImage?`<small>Keyingi rasm saqlangan</small>`:''}</div>${allowPack?`<button class="gy-item-pack" type="button" data-gy-pack="${esc(m.recordId)}" data-gy-pack-order="${esc(o.id)}" aria-pressed="${!!m.packaged}">${m.packaged?'✓ Qadoqlandi':'Qadoqlash'}</button>`:''}</div>${history?`<details class="gy-item-event-list"><summary>Buyum tarixi</summary>${history}</details>`:''}</div>`;
  }).join('')}</div></details>`;
 }
+async function ydSaveOrder(order) {
+ if (!ydServer) return persist();
+ if (!ydRepository || ydBusy) { notify('Saqlash tugashini kuting','error'); return false; }
+ ydBusy=true;
+ try {
+   const saved=await ydRepository.update(structuredClone(order));
+   order.revision=saved.revision;
+   return true;
+ } catch(error) {
+   notify(error.message || 'Buyurtma saqlanmadi','error');
+   return false;
+ } finally { ydBusy=false; }
+}
 function persist(){
  if (ydServer) { notify('Bu amal hali serverga ulanmagan','error'); return false; }
  const previousCustomers=JSON.stringify(customers),beforeOrders=localStorage.getItem(STORAGE),beforeCustomers=localStorage.getItem(CUSTOMERS_STORAGE);
@@ -5301,30 +5314,30 @@ function gyDeliveryOwner(o){
 function gyDeliveryMine(o){const owner=gyDeliveryOwner(o),d=gyDeliveryCurrentDriver(),old=gyxCurrentDriver();return !!owner&&(owner.id===d.id||owner.id===old.id||(owner.name===old.name&&owner.id==='legacy'));}
 function gyDeliveryOwnerCopy(o){const owner=gyDeliveryOwner(o);return owner?.name||'Haydovchi belgilanmagan';}
 function gyDeliveryPlanInfo(o){return `<div class="gy-delivery-date-info"><span>${ic('calendar','small')} ${esc(gyDeliveryDateLabel(o))}${gyDeliveryDate(o)?' · '+esc(gyDeliveryDate(o)):''}</span><button type="button" data-action="gyDeliveryPlan" data-id="${esc(o.id)}" aria-label="Yetkazish kunini belgilash">Kunni belgilash</button></div>`;}
-function gyDeliveryPlanSave(o,date){
+async function gyDeliveryPlanSave(o,date){
  if(!o||o.stage!=='delivery')return notify('Buyurtma yetkazish bo‘limida emas','error');
  if(!validDate(date)||date<dateKey())return notify('Bugun yoki kelajakdagi sanani tanlang','error');
  const prev=o.deliveryDate;o.deliveryDate=date;
- if(!persist()){o.deliveryDate=prev;return}
+ if(!(await ydSaveOrder(o))){o.deliveryDate=prev;return}
  registerEvent('delivery_scheduled',o,{deliveryDate:date});
  gyDeliveryDayTab=gyDeliveryBucket(o)==='other'?'unknown':gyDeliveryBucket(o);closeModal();render();notify('Yetkazish kuni saqlandi','success');
 }
-function gyDeliveryClaim(o){
+async function gyDeliveryClaim(o){
  if(!o||o.stage!=='delivery')return;
  const owner=gyDeliveryOwner(o);
  if(owner)return notify('Buyurtma '+gyDeliveryOwnerCopy(o)+'ga biriktirilgan','error');
  const d=gyDeliveryCurrentDriver(),previous={owner:o.deliveryOwner,at:o.deliveryClaimedAt,reactions:o.deliveryReactions};
  o.deliveryOwner={id:d.id,name:d.name,avatar:d.avatar||null};
  o.deliveryClaimedAt=new Date().toISOString();o.deliveryReactions=[{...d}];
- if(!persist()){o.deliveryOwner=previous.owner;o.deliveryClaimedAt=previous.at;o.deliveryReactions=previous.reactions;return}
+ if(!(await ydSaveOrder(o))){o.deliveryOwner=previous.owner;o.deliveryClaimedAt=previous.at;o.deliveryReactions=previous.reactions;return}
  registerEvent('delivery_claimed',o,{driver:d.name});
  gyDeliveryMyTab='active';go('profile');notify('Buyurtma profilingizga biriktirildi','success');
 }
-function gyDeliveryUnclaim(o){
+async function gyDeliveryUnclaim(o){
  if(!o||o.stage!=='delivery'||!gyDeliveryMine(o))return notify('Bu buyurtma sizga tegishli emas','error');
  const previous={owner:o.deliveryOwner,at:o.deliveryClaimedAt,reactions:o.deliveryReactions};
  o.deliveryOwner=null;o.deliveryClaimedAt=null;o.deliveryReactions=[];
- if(!persist()){o.deliveryOwner=previous.owner;o.deliveryClaimedAt=previous.at;o.deliveryReactions=previous.reactions;return}
+ if(!(await ydSaveOrder(o))){o.deliveryOwner=previous.owner;o.deliveryClaimedAt=previous.at;o.deliveryReactions=previous.reactions;return}
  registerEvent('delivery_released',o,{driver:gyDeliveryCurrentDriver().name});
  render();notify('Buyurtma umumiy ro‘yxatga qaytdi','success');
 }
@@ -5513,7 +5526,7 @@ function gyDebtManagementDetails(o){if(o.stage!=='debt')return '';const f=gyDebt
  <div class="gy-dm-fields"><div class="field gy-dm-wide"><label for="gyDmReminder">Eslatma sanasi</label><input id="gyDmReminder" type="date" min="${today}" value="${esc(validDate(f.reminder)?f.reminder:'')}"></div></div><div class="gy-dm-buttons">${validDate(f.reminder)?btn('gyDebtClearReminder','Eslatmani bekor qilish','close','outline',`data-id="${esc(o.id)}"`):''}${btn('gyDebtSaveReminder','Eslatmani saqlash','check','primary',`data-id="${esc(o.id)}"`)}</div><p class="gy-dm-info">Eslatmalar dasturga kirilganda «Bugun eslatish» filtrida ko‘rinadi. Avtomatik SMS yuborilmaydi.</p></section>
  <section class="gy-debt-manage-panel"><h3>${ic('phone','small')} Aloqalar tarixi</h3>${contact.length?contact.map(x=>`<div class="gy-dm-item"><div><strong>${x.kind==='sms'?'SMS eslatma':'Qo‘ng‘iroq'}</strong><small>${esc(x.at&&Number.isFinite(Date.parse(x.at))?new Date(x.at).toLocaleString('uz-UZ'):'Sana qayd etilmagan')} · ${esc(x.note||'Natija qayd etilmagan')}</small></div></div>`).join(''):'<p class="gy-dm-muted">Hali aloqa natijasi qayd etilmagan.</p>'}<div class="gy-dm-fields" style="margin-top:10px"><div class="field"><label for="gyDmContactKind">Aloqa turi</label><select id="gyDmContactKind"><option value="call">Qo‘ng‘iroq</option><option value="sms">SMS eslatma</option></select></div><div class="field"><label for="gyDmContactNote">Aloqa natijasi</label><input id="gyDmContactNote" maxlength="250" placeholder="Masalan: juma kuni to‘laydi" inputmode="text"></div></div><div class="gy-dm-buttons">${btn('gyDebtSaveContact','Natijani qayd etish','check','outline',`data-id="${esc(o.id)}"`)}</div><p class="gy-dm-info">Qo‘ng‘iroq/SMS tugmasini bosish aloqani tasdiqlamaydi. Natijani xodimning o‘zi qayd etadi.</p></section></div>`;
 }
-function gyDebtWrite(o,mutate,message){if(!o||o.stage!=='debt')return;const had=Object.prototype.hasOwnProperty.call(o,'debtFollowUp'),before=had?JSON.stringify(o.debtFollowUp):null,oldNote=o.note;const prevScroll=document.querySelector('#sheetBody')?.scrollTop||0;mutate();if(!persist()){if(had)o.debtFollowUp=JSON.parse(before);else delete o.debtFollowUp;o.note=oldNote;return;}render();const sheet=document.querySelector('#sheetBody');if(sheet)sheet.scrollTop=prevScroll;notify(message,'success')}
+async function gyDebtWrite(o,mutate,message){if(!o||o.stage!=='debt')return;const had=Object.prototype.hasOwnProperty.call(o,'debtFollowUp'),before=had?JSON.stringify(o.debtFollowUp):null,oldNote=o.note;const prevScroll=document.querySelector('#sheetBody')?.scrollTop||0;mutate();if(!(await ydSaveOrder(o))){if(had)o.debtFollowUp=JSON.parse(before);else delete o.debtFollowUp;o.note=oldNote;return;}render();const sheet=document.querySelector('#sheetBody');if(sheet)sheet.scrollTop=prevScroll;notify(message,'success')}
 function gyDebtAction(action,o){if(!o||o.stage!=='debt')return;const f=()=>{if(!o.debtFollowUp||typeof o.debtFollowUp!=='object'||Array.isArray(o.debtFollowUp))o.debtFollowUp={};return o.debtFollowUp};
  if(action==='gyDebtSavePromise'){const d=document.getElementById('gyDmPromiseDate')?.value||'',n=Number(document.getElementById('gyDmPromiseAmount')?.value),note=document.getElementById('gyDmPromiseNote')?.value?.trim()||'',max=Math.max(0,orderTotal(o)-(Number(o.paid)||0));if(!validDate(d)||d<dateKey()||!Number.isSafeInteger(n)||n<=0||n>max){notify('Va’da sanasi va summasini tekshiring','error');return;}gyDebtWrite(o,()=>{f().promise={date:d,amount:n,note}},'To‘lov va’dasi saqlandi');return}
  if(action==='gyDebtRemovePromise'){gyDebtWrite(o,()=>{delete f().promise},'To‘lov va’dasi olib tashlandi');return}
@@ -5633,7 +5646,7 @@ function gyStageModalMarkup(o){
    <section class="gy-stage-modal-section"><div class="gy-rd-head">${o.stage==='dry'?'Quritish holati':'Qadoqlash holati'}</div>${details.outerHTML}</section>
  </div>`;
 }
-function gyDryStore(o,update){const snap=JSON.stringify({dryingRecords:o.dryingRecords,dryingConditions:o.dryingConditions,dryingNote:o.dryingNote,items:o.items});update();if(!persist()){const old=JSON.parse(snap);Object.assign(o,old);return false}return true}
+async function gyDryStore(o,update){const snap=JSON.stringify({dryingRecords:o.dryingRecords,dryingConditions:o.dryingConditions,dryingNote:o.dryingNote,items:o.items});update();if(!(await ydSaveOrder(o))){const old=JSON.parse(snap);Object.assign(o,old);return false}return true}
 
 // Qadoqlash Batafsil: Quritishdagi kabi card ichida ochiladi; qayta chizilganda ham ochiq qoladi.
 document.addEventListener('click',function(e){
@@ -5652,7 +5665,7 @@ document.addEventListener('click',function(e){
 });
 
 
-document.addEventListener('click',e=>{const b=e.target.closest('[data-gy-dry-switch],[data-gy-dry],[data-gy-dry-condition],[data-gy-dry-save]');if(!b)return;e.preventDefault();const o=orders.find(x=>x.id===b.dataset.id||x.id===b.dataset.gyDrySave);if(!o||o.stage!=='dry')return;const details=b.closest('.gydry-more');if(b.dataset.gyDrySave){const note=details?.querySelector('[data-gy-dry-note]')?.value||'';if(gyDryStore(o,()=>{o.dryingNote=note.trim();(o.items||[]).forEach(it=>(it.measurements||[]).forEach(m=>{m.dryingNote=note.trim();if(note.trim())gyItemEvent(m,'dry','note',note.trim().slice(0,120))}))}))notify('Quritish izohi saqlandi','success');return}if(b.hasAttribute('data-gy-dry-switch')||b.dataset.gyDry){const key=b.dataset.key;const selected=gyDryRecordList(o).find(r=>r.key===key);if(!selected)return;const value=b.hasAttribute('data-gy-dry-switch')?(selected.measure?.dryingStatus==='dry'?'wet':'dry'):b.dataset.gyDry;if(!gyDryStore(o,()=>{const r=gyDryRecordList(o).find(x=>x.key===key);if(!r?.measure)return;const next=b.hasAttribute('data-gy-dry-switch')?value:(r.measure.dryingStatus===value?'':value);gyRecordDrying(o,key,next);o.dryingRecords={...(o.dryingRecords||{})};o.dryingRecords[key]=next}))return;const valueNow=o.dryingRecords[key];const item=b.closest('.gydry-item');item?.querySelectorAll('[data-gy-dry]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.gyDry===valueNow)));const sw=item?.querySelector('[data-gy-dry-switch]');if(sw){sw.setAttribute('aria-checked',String(valueNow==='dry'));sw.setAttribute('aria-label',valueNow==='dry'?'Qurigan. Bosilsa qurimagan bo‘ladi':'Qurimagan. Bosilsa qurigan bo‘ladi');}const status=item?.querySelector('.gydry-status');if(status){status.className='gydry-status '+(valueNow==='dry'?'is-ready':'is-pending');status.textContent=valueNow==='dry'?'Qurigan':'Qurimagan';}const metrics=details?.querySelectorAll('.gydry-metric strong');if(metrics?.length>=3){const rows=gyDryRecordList(o),vals=Object.values(o.dryingRecords||{});const dry=rows.filter(r=>o.dryingRecords[r.key]==='dry').length,wet=rows.filter(r=>o.dryingRecords[r.key]!=='dry').length;metrics[0].textContent=dry+' ta';metrics[1].textContent=wet+' ta';metrics[2].textContent=gyDryElapsed(o);}const card=b.closest('.gydry-card')||document.getElementById('gydry-'+o.id)?.closest('.gydry-card');if(card){const rowsNow=gyDryRecordList(o);const totalNow=rowsNow.length;const doneNow=rowsNow.filter(r=>r.measure?.dryingStatus==='dry').length;const stats=card.querySelector('.gyx-action-stats strong');if(stats)stats.textContent=`${doneNow}/${totalNow} qurigan`;const bar=card.querySelector('.gyx-action-track[role="progressbar"]');if(bar){bar.setAttribute('aria-valuenow',String(doneNow));bar.setAttribute('aria-valuemax',String(totalNow));const fill=bar.querySelector('span');if(fill)fill.style.width=(totalNow?Math.round(doneNow/totalNow*100):0)+'%';}}return}if(b.dataset.gyDryCondition){const key=b.dataset.gyDryCondition;if(!GY_DRY_CONDITIONS.some(x=>x[0]===key))return;if(!gyDryStore(o,()=>{const set=new Set(o.dryingConditions||[]);if(set.has(key))set.delete(key);else set.add(key);o.dryingConditions=[...set];(o.items||[]).forEach(it=>(it.measurements||[]).forEach(m=>{m.dryingConditions=[...new Set([...(m.dryingConditions||[]),...set])];gyItemEvent(m,'dry','condition',key)}))}))return;b.setAttribute('aria-pressed',String(o.dryingConditions.includes(key)))}});
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-gy-dry-switch],[data-gy-dry],[data-gy-dry-condition],[data-gy-dry-save]');if(!b)return;e.preventDefault();const o=orders.find(x=>x.id===b.dataset.id||x.id===b.dataset.gyDrySave);if(!o||o.stage!=='dry')return;const details=b.closest('.gydry-more');if(b.dataset.gyDrySave){const note=details?.querySelector('[data-gy-dry-note]')?.value||'';if(await gyDryStore(o,()=>{o.dryingNote=note.trim();(o.items||[]).forEach(it=>(it.measurements||[]).forEach(m=>{m.dryingNote=note.trim();if(note.trim())gyItemEvent(m,'dry','note',note.trim().slice(0,120))}))}))notify('Quritish izohi saqlandi','success');return}if(b.hasAttribute('data-gy-dry-switch')||b.dataset.gyDry){const key=b.dataset.key;const selected=gyDryRecordList(o).find(r=>r.key===key);if(!selected)return;const value=b.hasAttribute('data-gy-dry-switch')?(selected.measure?.dryingStatus==='dry'?'wet':'dry'):b.dataset.gyDry;if(!await gyDryStore(o,()=>{const r=gyDryRecordList(o).find(x=>x.key===key);if(!r?.measure)return;const next=b.hasAttribute('data-gy-dry-switch')?value:(r.measure.dryingStatus===value?'':value);gyRecordDrying(o,key,next);o.dryingRecords={...(o.dryingRecords||{})};o.dryingRecords[key]=next}))return;const valueNow=o.dryingRecords[key];const item=b.closest('.gydry-item');item?.querySelectorAll('[data-gy-dry]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.gyDry===valueNow)));const sw=item?.querySelector('[data-gy-dry-switch]');if(sw){sw.setAttribute('aria-checked',String(valueNow==='dry'));sw.setAttribute('aria-label',valueNow==='dry'?'Qurigan. Bosilsa qurimagan bo‘ladi':'Qurimagan. Bosilsa qurigan bo‘ladi');}const status=item?.querySelector('.gydry-status');if(status){status.className='gydry-status '+(valueNow==='dry'?'is-ready':'is-pending');status.textContent=valueNow==='dry'?'Qurigan':'Qurimagan';}const metrics=details?.querySelectorAll('.gydry-metric strong');if(metrics?.length>=3){const rows=gyDryRecordList(o),vals=Object.values(o.dryingRecords||{});const dry=rows.filter(r=>o.dryingRecords[r.key]==='dry').length,wet=rows.filter(r=>o.dryingRecords[r.key]!=='dry').length;metrics[0].textContent=dry+' ta';metrics[1].textContent=wet+' ta';metrics[2].textContent=gyDryElapsed(o);}const card=b.closest('.gydry-card')||document.getElementById('gydry-'+o.id)?.closest('.gydry-card');if(card){const rowsNow=gyDryRecordList(o);const totalNow=rowsNow.length;const doneNow=rowsNow.filter(r=>r.measure?.dryingStatus==='dry').length;const stats=card.querySelector('.gyx-action-stats strong');if(stats)stats.textContent=`${doneNow}/${totalNow} qurigan`;const bar=card.querySelector('.gyx-action-track[role="progressbar"]');if(bar){bar.setAttribute('aria-valuenow',String(doneNow));bar.setAttribute('aria-valuemax',String(totalNow));const fill=bar.querySelector('span');if(fill)fill.style.width=(totalNow?Math.round(doneNow/totalNow*100):0)+'%';}}return}if(b.dataset.gyDryCondition){const key=b.dataset.gyDryCondition;if(!GY_DRY_CONDITIONS.some(x=>x[0]===key))return;if(!await gyDryStore(o,()=>{const set=new Set(o.dryingConditions||[]);if(set.has(key))set.delete(key);else set.add(key);o.dryingConditions=[...set];(o.items||[]).forEach(it=>(it.measurements||[]).forEach(m=>{m.dryingConditions=[...new Set([...(m.dryingConditions||[]),...set])];gyItemEvent(m,'dry','condition',key)}))}))return;b.setAttribute('aria-pressed',String(o.dryingConditions.includes(key)))}});
 
 // Quritish: toggle yonidagi 6-variant Inline Dropdown, har bir buyumga alohida.
 (function(){
@@ -5665,8 +5678,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-gy-dry-swi
   if(active.trigger.isConnected){const count=selected.size;const label=active.trigger.querySelector('.gydry-inline-label');if(label)label.textContent=count?count+' holat':'Holat';const statusText=[...selected].map(k=>gyDryConditionLabel(k)).join(' · ');active.trigger.title=statusText||'Holat tanlash';const selectedView=active.trigger.closest('.gydry-item')?.querySelector('.gydry-selected-conditions');if(selectedView){selectedView.innerHTML=gyDryConditionMarkup([...selected]);selectedView.title=statusText;}}
  }
  function position(trigger){const rect=trigger.getBoundingClientRect();const mw=Math.min(254,window.innerWidth-20);const left=Math.max(10,Math.min(window.innerWidth-mw-10,rect.right-mw));menu.style.width=mw+'px';menu.style.left=left+'px';const h=menu.offsetHeight;const top=(rect.bottom+8+h<=window.innerHeight||rect.top<h+8)?rect.bottom+7:rect.top-h-7;menu.style.top=Math.max(8,Math.min(window.innerHeight-h-8,top))+'px';}
- document.addEventListener('click',function(ev){const trigger=ev.target.closest('[data-gy-inline-open]');if(trigger){ev.preventDefault();ev.stopPropagation();if(active?.trigger===trigger){close();return;}close();active={id:trigger.dataset.id,key:trigger.dataset.key,trigger};showOptions();if(!active)return;menu.classList.add('is-open');trigger.setAttribute('aria-expanded','true');position(trigger);return;}
- const option=ev.target.closest('[data-gy-inline-option]');if(option&&menu.contains(option)){ev.preventDefault();const key=option.dataset.gyInlineOption;if(!GY_DRY_CONDITIONS.some(c=>c[0]===key)||!active)return;const o=orders.find(x=>x.id===active.id);if(!o||o.stage!=='dry')return;const saved=gyDryStore(o,()=>{const r=gyDryRecordList(o).find(x=>x.key===active.key);if(!r?.measure)return;const selected=new Set(r.measure.dryingConditions||[]);if(selected.has(key))selected.delete(key);else selected.add(key);r.measure.dryingConditions=[...selected];gyItemEvent(r.measure,'dry','condition',key);});if(saved)showOptions();else notify('Holat saqlanmadi','error');return;}
+ document.addEventListener('click',async function(ev){const trigger=ev.target.closest('[data-gy-inline-open]');if(trigger){ev.preventDefault();ev.stopPropagation();if(active?.trigger===trigger){close();return;}close();active={id:trigger.dataset.id,key:trigger.dataset.key,trigger};showOptions();if(!active)return;menu.classList.add('is-open');trigger.setAttribute('aria-expanded','true');position(trigger);return;}
+ const option=ev.target.closest('[data-gy-inline-option]');if(option&&menu.contains(option)){ev.preventDefault();const key=option.dataset.gyInlineOption;if(!GY_DRY_CONDITIONS.some(c=>c[0]===key)||!active)return;const o=orders.find(x=>x.id===active.id);if(!o||o.stage!=='dry')return;const saved=await gyDryStore(o,()=>{const r=gyDryRecordList(o).find(x=>x.key===active.key);if(!r?.measure)return;const selected=new Set(r.measure.dryingConditions||[]);if(selected.has(key))selected.delete(key);else selected.add(key);r.measure.dryingConditions=[...selected];gyItemEvent(r.measure,'dry','condition',key);});if(saved)showOptions();else notify('Holat saqlanmadi','error');return;}
  if(ev.target.closest('[data-gy-inline-done]')&&menu.contains(ev.target)){ev.preventDefault();close();return;}
  if(active&&!menu.contains(ev.target))close();
  });
@@ -5836,12 +5849,12 @@ function gyxDeliveryCurrentReacted(o){
 }
 function gyxToggleDeliveryDriver(o){gyDeliveryClaim(o);}
 
-function gyxToggleDriver(o){
+async function gyxToggleDriver(o){
  const d=gyxCurrentDriver(),all=gyxDriverList(o).map(x=>({...x})),i=all.findIndex(x=>x.id===d.id||(x.id==='legacy'&&x.name===d.name));
  if(i>=0)all.splice(i,1);else all.push(d);
  const before=o.driverReactions,old=o.driver;
  o.driverReactions=all;o.driver=all[0]?.name||'';
- if(!persist()){o.driverReactions=before;o.driver=old;return}
+ if(!(await ydSaveOrder(o))){o.driverReactions=before;o.driver=old;return}
  render();notify(i>=0?'Belgi qaytarildi':'Saqlandi');
 }
 // Sarlavha: uch xil ko‘rinish. Tanlov ushbu brauzerda saqlanadi.
@@ -7921,7 +7934,7 @@ document.addEventListener('click',e=>{
  link.href=`sms:${gyRealPhone(o.phone)}?body=${encodeURIComponent(gyReadySmsText(o,draft.issues,draft.slogan,draft.contact))}`;
 },true);
 
-function undoStageChange(){
+async function undoStageChange(){
  const snap=pendingStageUndo;
  if(!snap)return;
  const order=orders.find(o=>o.id===snap.id);
@@ -7931,10 +7944,10 @@ function undoStageChange(){
  if(snap.oldItems)order.items=JSON.parse(snap.oldItems);
  if(snap.oldStageHistory)order.stageHistory=JSON.parse(snap.oldStageHistory);
  order.dryingStartedAt=snap.oldDryingStartedAt;
- if(!persist()){order.stage=previous;order.items=nowItems;order.stageHistory=nowStageHistory;order.dryingStartedAt=nowStarted;return}
+ if(!(await ydSaveOrder(order))){order.stage=previous;order.items=nowItems;order.stageHistory=nowStageHistory;order.dryingStartedAt=nowStarted;return}
  hideToast();render();showToast('Buyurtma avvalgi bo‘limga qaytarildi','info',2100);
 }
-function setStage(id,stage){
+async function setStage(id,stage){
  const o=orders.find(o=>o.id===id);if(!o)return;
  if(stage==='dry'&&!fullMeasured(o)){notify('Avval barcha o‘lchamlarni kiriting');return}
  if(o.stage==='debt'&&stage==='done'){
@@ -7942,7 +7955,7 @@ function setStage(id,stage){
    if(remaining){registerEvent('payment',o,{amount:remaining});o.paid=orderTotal(o)}
  }
  const previousStage=o.stage,oldDryingStartedAt=o.dryingStartedAt,oldItems=JSON.stringify(o.items),oldStageHistory=JSON.stringify(o.stageHistory||[]);o.stage=stage;if(stage==='dry')o.dryingStartedAt=Date.now();gyMarkStage(o,stage,previousStage);
- if(!persist()){o.stage=previousStage;o.dryingStartedAt=oldDryingStartedAt;o.items=JSON.parse(oldItems);o.stageHistory=JSON.parse(oldStageHistory);return}
+ if(!(await ydSaveOrder(o))){o.stage=previousStage;o.dryingStartedAt=oldDryingStartedAt;o.items=JSON.parse(oldItems);o.stageHistory=JSON.parse(oldStageHistory);return}
  hideToast();render();
  if(stage==='dry'){showWashSuccess(o);return}
  // Faqat oddiy bo‘lim almashinuvi ortga qaytariladi, moliyaviy yakunlar emas.
@@ -7989,18 +8002,18 @@ function locFor(id){
  if(!window.isSecureContext){notify('GPS uchun HTTPS yoki localhost kerak. «Xaritadan kiritish»dan foydalaning.','error');return}
  if(!navigator.geolocation){notify('Bu brauzer GPSni qo‘llamaydi. Xaritadan kiriting.','error');return}
  notify('GPS so‘rovi yuborildi. Qurilmada lokatsiyaga ruxsat bering.','info');
- navigator.geolocation.getCurrentPosition(pos=>{
+ navigator.geolocation.getCurrentPosition(async pos=>{
   const o=orders.find(x=>x.id===id);if(!o)return;
   const old=o.location;
   o.location={lat:pos.coords.latitude,lng:pos.coords.longitude,accuracy:pos.coords.accuracy};
-  if(!persist()){o.location=old;return}
+  if(!(await ydSaveOrder(o))){o.location=old;return}
   render();if(modal?.type==='items'&&modal.id===id)renderModal();notify('Qurilmaning joriy lokatsiyasi saqlandi','success');
  },err=>{
   const message=err.code===1?'Lokatsiyaga ruxsat berilmagan. Brauzer sozlamasini tekshiring.':err.code===2?'GPS joylashuvni aniqlay olmadi.':err.code===3?'GPS vaqti tugadi. Ochiq joyda qayta urinib ko‘ring.':'GPS xatosi.';
   notify(message+' Xaritadan kiritish ham mumkin.','error');
  },{enableHighAccuracy:true,timeout:20000,maximumAge:0});
 }
-function saveManualLocation(id){
+async function saveManualLocation(id){
  const o=orders.find(x=>x.id===id);if(!o)return;
  const raw=document.getElementById('gyManualCoords')?.value.trim()||'';
  const match=raw.match(/^\s*([+-]?\d+(?:\.\d+)?)\s*[,;\s]\s*([+-]?\d+(?:\.\d+)?)\s*$/);
@@ -8008,7 +8021,7 @@ function saveManualLocation(id){
  const lat=Number(match[1]),lng=Number(match[2]);
  if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180){notify('Koordinatalar noto‘g‘ri. Kenglik -90…90, uzunlik -180…180.','error');return}
  const old=o.location;o.location={lat,lng,accuracy:null,source:'manual'};
- if(!persist()){o.location=old;return}
+ if(!(await ydSaveOrder(o))){o.location=old;return}
  closeModal();render();notify('Mijoz lokatsiyasi saqlandi','success');
 }
 
@@ -8378,7 +8391,7 @@ case 'saveReadyPhone':{
  if(!phone){notify('To‘liq telefon raqamini kiriting: +998 XX XXX XX XX','error');break;}
  const next=modal.nextReadyAction,oldPhone=o.phone;
  o.phone=phone;
- if(!persist()){o.phone=oldPhone;break;}
+ if(!(await ydSaveOrder(o))){o.phone=oldPhone;break;}
  closeModal();render();notify('Telefon raqami saqlandi','success');
  if(next==='sms')openModal('readySms',o.id);
  else if(next==='debtSms')openModal('debtSms',o.id);
@@ -8387,7 +8400,7 @@ case 'saveReadyPhone':{
 }
 case 'saveSmsCompany':{const ph=document.getElementById('gySmsSettingsPhone')?.value.trim()||'',sl=document.getElementById('gySmsSettingsSlogan')?.value.trim()||'';if(!gyRealPhone(ph)){notify('Korxona raqamini tekshiring','error');break}if(gySaveSmsSettings(ph,sl))gyButtonSaved(b);break}
 case 'copyReadySms':{if(modal?.type!=='readySms'||!o)break;const draft=gyCollectSmsInputs(),message=gyReadySmsText(o,draft.issues,draft.slogan,draft.contact);if(navigator.clipboard?.writeText){navigator.clipboard.writeText(message).then(()=>notify('SMS matni nusxalandi')).catch(()=>notify('Matnni nusxalab bo‘lmadi','error'))}else{const area=document.createElement('textarea');area.value=message;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();let ok=false;try{ok=document.execCommand('copy')}catch(err){}area.remove();notify(ok?'SMS matni nusxalandi':'Matnni nusxalab bo‘lmadi',ok?'success':'error')}break}
-case 'saveDetailNote':{if(!o||o.stage!=='received'||modal?.type!=='orderDetails')break;const old=o.note;o.note=document.getElementById('gyxDetailNote')?.value||'';if(!persist()){o.note=old;break}closeModal();render();notify('Saqlandi');break;}case 'openItems':openModal('items',id);break;case 'editPickup':openModal('pickupEdit',id);break;case 'savePickupEdit':{const qty=gyPickupReadQty('edQty');if(Number.isNaN(qty)){notify('Soni 1 dan 9999 gacha butun son bo‘lishi kerak');break}const ad=document.querySelector('#edAddress').value.trim(),ph=document.querySelector('#edPhone').value.trim();if(!ad||ph.replace(/\D/g,'').length<9){notify('Manzil va telefonni tekshiring');break}o.name=document.querySelector('#edName').value.trim();o.address=ad;o.phone=ph;o.extraPhone=document.querySelector('#edExtra').value.trim();o.extraAddress=document.querySelector('#edExtraAddress')?.value.trim()||'';o.visitTime=document.querySelector('#edTime').value.trim();o.pickupType=document.querySelector('#edType')?.value||'Gilam';o.pickupStatus=document.querySelector('#edStatus')?.value||'Yangi';o.pickupQty=qty;matchOrderCustomer(o,true);if(!persist())return;closeModal();render();notify('Saqlandi');break}case 'deletePrompt':openModal('delete',id);break;case 'deleteOrder':deleteOrderWithUndo(id);break;case 'saveItems':saveItems();break;case 'expand':expanded.has(id)?expanded.delete(id):expanded.add(id);render();break;case 'getLocation':locFor(id);break;case 'openManualLocation':openModal('manualLocation',id);break;case 'saveManualLocation':saveManualLocation(id);break;case 'openStageDetails':if(o&&['dry','pack'].includes(o.stage))openModal('stageDetails',id);break;case 'openWashDetails':if(o&&o.stage==='received')openModal('washDetails',id);break;case 'openMeasure':openModal('measure',id);break;case 'gymRemoveMeasurePhoto':if(modal?.type==='measure'){gylSyncDraft();modal.measurePhoto='';renderModal();notify('Rasm olib tashlandi')}break;case 'gylQuickPick':{
+case 'saveDetailNote':{if(!o||o.stage!=='received'||modal?.type!=='orderDetails')break;const old=o.note;o.note=document.getElementById('gyxDetailNote')?.value||'';if(!(await ydSaveOrder(o))){o.note=old;break}closeModal();render();notify('Saqlandi');break;}case 'openItems':openModal('items',id);break;case 'editPickup':openModal('pickupEdit',id);break;case 'savePickupEdit':{const qty=gyPickupReadQty('edQty');if(Number.isNaN(qty)){notify('Soni 1 dan 9999 gacha butun son bo‘lishi kerak');break}const ad=document.querySelector('#edAddress').value.trim(),ph=document.querySelector('#edPhone').value.trim();if(!ad||ph.replace(/\D/g,'').length<9){notify('Manzil va telefonni tekshiring');break}o.name=document.querySelector('#edName').value.trim();o.address=ad;o.phone=ph;o.extraPhone=document.querySelector('#edExtra').value.trim();o.extraAddress=document.querySelector('#edExtraAddress')?.value.trim()||'';o.visitTime=document.querySelector('#edTime').value.trim();o.pickupType=document.querySelector('#edType')?.value||'Gilam';o.pickupStatus=document.querySelector('#edStatus')?.value||'Yangi';o.pickupQty=qty;matchOrderCustomer(o,true);if(!(await ydSaveOrder(o)))return;closeModal();render();notify('Saqlandi');break}case 'deletePrompt':openModal('delete',id);break;case 'deleteOrder':deleteOrderWithUndo(id);break;case 'saveItems':saveItems();break;case 'expand':expanded.has(id)?expanded.delete(id):expanded.add(id);render();break;case 'getLocation':locFor(id);break;case 'openManualLocation':openModal('manualLocation',id);break;case 'saveManualLocation':saveManualLocation(id);break;case 'openStageDetails':if(o&&['dry','pack'].includes(o.stage))openModal('stageDetails',id);break;case 'openWashDetails':if(o&&o.stage==='received')openModal('washDetails',id);break;case 'openMeasure':openModal('measure',id);break;case 'gymRemoveMeasurePhoto':if(modal?.type==='measure'){gylSyncDraft();modal.measurePhoto='';renderModal();notify('Rasm olib tashlandi')}break;case 'gylQuickPick':{
  if(modal?.type!=='measure'||!o)break;
  const current=o.items.find(it=>it.uid===modal.itemUid);if(!current)break;
  gylSyncDraft();
@@ -8429,7 +8442,7 @@ case 'saveDetailNote':{if(!o||o.stage!=='received'||modal?.type!=='orderDetails'
  const updated=Array.from({length:qty},()=>({...first,w:item.category==='Ko‘rpacha'||item.category==='Adyol'?0:w,h:item.category==='Adyol'?0:h,...(item.category==='Ko‘rpacha'?{meter:h}:{}),price:p,subtype:st,issues:[...issues],issueNote:note,batchId}));
  const insertIndex=Math.min(...idxs);const remaining=old.filter((m,i)=>!idxs.has(i));
  remaining.splice(insertIndex,0,...updated);item.measurements=remaining;
- if(!persist()){item.measurements=old;break}
+ if(!(await ydSaveOrder(o))){item.measurements=old;break}
  modal.editGroup=null;renderModal();render();notify('O‘lcham yangilandi','success');break;
 }case 'gylDeleteEditedGroup':{
  if(!o||modal?.type!=='measure'||!modal.editGroup)break;
@@ -8445,7 +8458,7 @@ case 'saveDetailNote':{if(!o||o.stage!=='received'||modal?.type!=='orderDetails'
  if(!item||!recs.length){modal.confirmDeleteGroup=false;notify('O‘lcham yozuvi topilmadi','error');renderModal();break;}
  const old=[...item.measurements];const idxs=new Set(recs.map(x=>x.index));
  item.measurements=old.filter((m,i)=>!idxs.has(i));
- if(!persist()){item.measurements=old;break;}
+ if(!(await ydSaveOrder(o))){item.measurements=old;break;}
  modal.confirmDeleteGroup=false;modal.editGroup=null;
  renderModal();render();notify('O‘lcham o‘chirildi','success');break;
 }case 'gylRemoveGroup':{
@@ -8456,7 +8469,7 @@ case 'saveDetailNote':{if(!o||o.stage!=='received'||modal?.type!=='orderDetails'
  const old=[...it.measurements];
  if(batch.startsWith('old-')){const idx=Number(batch.slice(4));if(!Number.isInteger(idx)||idx<0||idx>=old.length)break;it.measurements.splice(idx,1)}
  else it.measurements=it.measurements.filter(m=>m.batchId!==batch);
- if(!persist()){it.measurements=old;break}
+ if(!(await ydSaveOrder(o))){it.measurements=old;break}
  gylSyncDraft();renderModal();render();notify('Yozuv o‘chirildi','success');break}
 case 'saveMeasure':{
  if(!o||modal?.type!=='measure')break;
@@ -8474,16 +8487,16 @@ case 'saveMeasure':{
  if(!Number.isFinite(p)||p<=0){notify('Narxni tanlang','error');break}
  const previous=it.measurements.length,when=new Date().toISOString(),batchId=uuid();
  for(let k=0;k<cnt;k++)it.measurements.push({recordId:uuid(),history:[{stage:'wash',action:'measure',value:'O‘lcham va holat kiritildi',at:when}],w:['Adyol','Ko‘rpacha'].includes(it.category)?0:w,h:it.category==='Adyol'?0:h,...(it.category==='Ko‘rpacha'?{meter:h}:{}),price:p,subtype:st,batchId,date:when,...(issues.length?{issues:[...issues]}:{}),...(issueNote?{issueNote}:{}),...(modal.measurePhoto?{photo:modal.measurePhoto}:{})});
- if(!persist()){it.measurements.length=previous;break}
+ if(!(await ydSaveOrder(o))){it.measurements.length=previous;break}
  modal.measureW='';modal.measureH='';modal.measurePhoto='';modal.measureCount=1;modal.measureIssues=[];modal.measureIssueNote='';modal.conditionExpanded=false;modal.measureTouched={};
  const next=o.items.find(x=>(x.measurements||[]).length<x.qty);
  if(next){modal.itemUid=next.uid;modal.measureSubtype=next.subtype||itemTypes[next.category]?.[0]||'';modal.measurePrice=Number(next.price)||gylPriceChoices(next,modal.measureSubtype)[0]||0;}
  renderModal();render();notify(cnt+' ta buyum o‘lchami qo‘shildi','success');break}
- case 'move':if(modal?.type==='orderDetails')closeModal();setStage(id,b.dataset.next);break;case 'openPayment':if(o?.stage==='delivery'){if(!gyDeliveryMine(o)){notify('Avval «Olib boraman» orqali buyurtmani profilingizga oling','error');break;}openModal('payment',id)}break;case 'openDebtPayment':if(o?.stage==='debt')openModal('payment',id);break;case 'openReceipt':if(o&&['delivery','debt','done'].includes(o.stage))openModal('receipt',id);break;case 'openReceiptState':if(o&&modal?.type==='receipt')openModal('receiptState',id,{uid:b.dataset.uid,parentReceiptOptions:{receiptPhone:modal.receiptPhone,receiptPrice:modal.receiptPrice,receiptNote:modal.receiptNote,receiptCondition:modal.receiptCondition!==false}});break;case 'clearReceiptImage':if(modal?.type==='receiptState'){modal.receiptDraft[b.dataset.kind]='';renderModal()}break;case 'backToReceipt':if(modal?.type==='receiptState')openModal('receipt',id,modal.parentReceiptOptions||{});break;case 'saveReceiptState':{if(!o||modal?.type!=='receiptState')break;const item=o.items.find(x=>x.uid===modal.uid);if(!item)break;const selected=[...document.querySelectorAll('[data-gyr-issue]:checked')].map(x=>x.value);const note=document.getElementById('gyrReceiptNote')?.value?.trim()||'';const oldReceipt=JSON.stringify(item.receiptState||null),oldMeasureHist=(item.measurements||[]).map(m=>JSON.stringify(m.history||[]));item.receiptState={issues:selected,note,beforeImage:modal.receiptDraft?.beforeImage||'',afterImage:modal.receiptDraft?.afterImage||''};(item.measurements||[]).forEach(m=>gyItemEvent(m,o.stage,'receipt','Chek ma’lumotlari yangilandi'));if(!persist()){item.receiptState=JSON.parse(oldReceipt);(item.measurements||[]).forEach((m,i)=>m.history=JSON.parse(oldMeasureHist[i]));break;}openModal('receipt',id,modal.parentReceiptOptions||{});notify('Buyum holati saqlandi','success');break}case 'gyrDownload':if(modal?.type==='receipt')gyrExportReceipt(id,false);break;case 'gyrShare':if(modal?.type==='receipt')gyrExportReceipt(id,true);break;case 'savePayment':{if(!o||modal?.type!=='payment')break;const total=orderTotal(o),fromDebt=!!modal.fromDebt,existing=fromDebt?Math.min(total,Math.max(0,Number(o.paid)||0)):0,remaining=Math.max(0,total-existing);
+ case 'move':if(modal?.type==='orderDetails')closeModal();setStage(id,b.dataset.next);break;case 'openPayment':if(o?.stage==='delivery'){if(!gyDeliveryMine(o)){notify('Avval «Olib boraman» orqali buyurtmani profilingizga oling','error');break;}openModal('payment',id)}break;case 'openDebtPayment':if(o?.stage==='debt')openModal('payment',id);break;case 'openReceipt':if(o&&['delivery','debt','done'].includes(o.stage))openModal('receipt',id);break;case 'openReceiptState':if(o&&modal?.type==='receipt')openModal('receiptState',id,{uid:b.dataset.uid,parentReceiptOptions:{receiptPhone:modal.receiptPhone,receiptPrice:modal.receiptPrice,receiptNote:modal.receiptNote,receiptCondition:modal.receiptCondition!==false}});break;case 'clearReceiptImage':if(modal?.type==='receiptState'){modal.receiptDraft[b.dataset.kind]='';renderModal()}break;case 'backToReceipt':if(modal?.type==='receiptState')openModal('receipt',id,modal.parentReceiptOptions||{});break;case 'saveReceiptState':{if(!o||modal?.type!=='receiptState')break;const item=o.items.find(x=>x.uid===modal.uid);if(!item)break;const selected=[...document.querySelectorAll('[data-gyr-issue]:checked')].map(x=>x.value);const note=document.getElementById('gyrReceiptNote')?.value?.trim()||'';const oldReceipt=JSON.stringify(item.receiptState||null),oldMeasureHist=(item.measurements||[]).map(m=>JSON.stringify(m.history||[]));item.receiptState={issues:selected,note,beforeImage:modal.receiptDraft?.beforeImage||'',afterImage:modal.receiptDraft?.afterImage||''};(item.measurements||[]).forEach(m=>gyItemEvent(m,o.stage,'receipt','Chek ma’lumotlari yangilandi'));if(!(await ydSaveOrder(o))){item.receiptState=JSON.parse(oldReceipt);(item.measurements||[]).forEach((m,i)=>m.history=JSON.parse(oldMeasureHist[i]));break;}openModal('receipt',id,modal.parentReceiptOptions||{});notify('Buyum holati saqlandi','success');break}case 'gyrDownload':if(modal?.type==='receipt')gyrExportReceipt(id,false);break;case 'gyrShare':if(modal?.type==='receipt')gyrExportReceipt(id,true);break;case 'savePayment':{if(!o||modal?.type!=='payment')break;const total=orderTotal(o),fromDebt=!!modal.fromDebt,existing=fromDebt?Math.min(total,Math.max(0,Number(o.paid)||0)):0,remaining=Math.max(0,total-existing);
 if(!fromDebt&&(!gyDeliveryMine(o)||!document.getElementById('gyDeliveryHandoffConfirm')?.checked)){notify('Gilam topshirilganini tasdiqlang','error');break;}const p=modal.payment;let increment=p==='full'?remaining:Number(document.querySelector('#paidAmount')?.value);if(p==='partial'&&(!Number.isFinite(increment)||increment<=0||increment>=remaining)){gyFbFailField(document.getElementById('paidAmount'),'To‘langan summani tekshiring');break}const oldPaid=o.paid,oldStage=o.stage,oldDeliveredAt=o.deliveryDeliveredAt,oldDeliveredBy=o.deliveryDeliveredBy,paid=existing+increment;
 if(!fromDebt){o.deliveryDeliveredAt=new Date().toISOString();o.deliveryDeliveredBy={...gyDeliveryCurrentDriver()};}
-o.paid=paid;o.stage=paid>=total?'done':'debt';const oldItemsPay=JSON.stringify(o.items),oldStageHistoryPay=JSON.stringify(o.stageHistory||[]);gyMarkStage(o,o.stage,oldStage);if(!persist()){o.paid=oldPaid;o.stage=oldStage;o.deliveryDeliveredAt=oldDeliveredAt;o.deliveryDeliveredBy=oldDeliveredBy;o.items=JSON.parse(oldItemsPay);o.stageHistory=JSON.parse(oldStageHistoryPay);break}if(!fromDebt)registerEvent('delivered',o,{carpetQty:carpetCount(o),area:areaForOrder(o),driver:gyDeliveryCurrentDriver().name,deliveredAt:o.deliveryDeliveredAt});if(increment>0)registerEvent('payment',o,{amount:increment});closeModal();render();if(!fromDebt)showDeliverySuccess(o);else notify(paid>=total?'Qarz to‘liq yopildi':'Qarz to‘lovi saqlandi','success');break}case 'toggleTheme':if(gySetTheme(theme==='dark'?'light':'dark'))render();break;case 'closeModal':closeModal();break;default:break}});
-document.addEventListener('click',e=>{
+o.paid=paid;o.stage=paid>=total?'done':'debt';const oldItemsPay=JSON.stringify(o.items),oldStageHistoryPay=JSON.stringify(o.stageHistory||[]);gyMarkStage(o,o.stage,oldStage);if(!(await ydSaveOrder(o))){o.paid=oldPaid;o.stage=oldStage;o.deliveryDeliveredAt=oldDeliveredAt;o.deliveryDeliveredBy=oldDeliveredBy;o.items=JSON.parse(oldItemsPay);o.stageHistory=JSON.parse(oldStageHistoryPay);break}if(!fromDebt)registerEvent('delivered',o,{carpetQty:carpetCount(o),area:areaForOrder(o),driver:gyDeliveryCurrentDriver().name,deliveredAt:o.deliveryDeliveredAt});if(increment>0)registerEvent('payment',o,{amount:increment});closeModal();render();if(!fromDebt)showDeliverySuccess(o);else notify(paid>=total?'Qarz to‘liq yopildi':'Qarz to‘lovi saqlandi','success');break}case 'toggleTheme':if(gySetTheme(theme==='dark'?'light':'dark'))render();break;case 'closeModal':closeModal();break;default:break}});
+document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-gy-pack]');if(!b)return;
  const o=orders.find(x=>x.id===b.dataset.gyPackOrder);if(!o||o.stage!=='pack')return;
  gyEnsureItemHistory(o);
@@ -8492,7 +8505,7 @@ document.addEventListener('click',e=>{
  const was=m.packaged,oldHistory=JSON.stringify(m.history||[]);
  m.packaged=!was;m.packagedAt=m.packaged?new Date().toISOString():null;
  gyItemEvent(m,'pack','pack',m.packaged);
- if(!persist()){m.packaged=was;m.history=JSON.parse(oldHistory);return}
+ if(!(await ydSaveOrder(o))){m.packaged=was;m.history=JSON.parse(oldHistory);return}
  const stageModal=modal?.type==='stageDetails'&&modal.id===o.id;
  const modalBody=stageModal?document.querySelector('#sheetBody'):null;
  const scrollY=modalBody?.scrollTop||0;
