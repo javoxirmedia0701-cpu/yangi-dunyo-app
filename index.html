@@ -57,7 +57,9 @@ var CONFIG={
   databaseURL:'https://yangidunyo-f341b-default-rtdb.europe-west1.firebasedatabase.app',
   // 2) IXTIYORIY: botingizning Mini App havolasi (taklif havolasi yasash uchun).
   //    Masalan: 'https://t.me/yangidunyo_bot/app'  yoki  'https://t.me/yangidunyo_bot'
-  appLink:''
+  appLink:'https://t.me/yangidunyo_ishxona_bot',
+  // 3) Super Admin(lar)ning Telegram ID raqami. Faqat shular barcha ishxonalarni boshqaradi.
+  superAdmins:['6896955995']
 };
 
 /* Xodimlar o'rtasida umumiy bo'ladigan ma'lumotlar. Qolgan hammasi (mavzu, shrift,
@@ -307,7 +309,11 @@ function runDeferred(){
   }
 }
 function startApp(){
-  if(appStarted)return;appStarted=true;clearTimeout(bootTimer);
+  if(appStarted||appGate)return;
+  var acc=resolveAccess();
+  if(acc.deny){appGate=true;clearTimeout(bootTimer);showDenied(acc);return}
+  applyAccess(acc);
+  appStarted=true;clearTimeout(bootTimer);
   if(active){
     // Sinxron rejimda namunaviy (demo) buyurtmalar umumiy bazaga tushmasin.
     if(rawGet(ORDERS)===null)rawSet(ORDERS,'[]');
@@ -317,6 +323,57 @@ function startApp(){
   runDeferred();
   badge();
 }
+
+/* ---------- Kirish huquqi: kim qaysi rolda kiradi (Telegram ID bo'yicha) ---------- */
+var CTX_KEY='gy_saas_session_proto_v1',SAAS_KEY='gy_saas_companies_proto_v1',STAFF_KEY='gy_staff_roles_miniapp_prototype_v1';
+function tgId(){try{var u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;return u&&u.id?String(u.id):''}catch(e){return ''}}
+function isSuper(id){return !!id&&(CONFIG.superAdmins||[]).map(String).indexOf(String(id))>=0}
+function pj(s){try{return JSON.parse(s)}catch(e){return null}}
+function resolveAccess(){
+  var id=tgId();
+  if(!id)return {deny:'notg'};
+  if(isSuper(id))return {mode:'super'};
+  var saas=pj(rawGet(SAAS_KEY)),companies=saas&&Array.isArray(saas.companies)?saas.companies:[];
+  var blocked=false;
+  for(var i=0;i<companies.length;i++){var c=companies[i];if(c&&String(c.leaderTelegramId||'')===id){if(c.status==='blocked'){blocked=true;continue}return {mode:'owner',companyId:c.id}}}
+  var ids=['main'];companies.forEach(function(c){if(c&&c.id&&c.id!=='main'&&/^[a-z0-9-]+$/.test(c.id))ids.push(c.id)});
+  for(var j=0;j<ids.length;j++){
+    var cid=ids[j],comp=companies.filter(function(c){return c&&c.id===cid})[0];
+    var staff=pj(rawGet(cid==='main'?STAFF_KEY:'gy_saas_tenant_'+cid+'::'+STAFF_KEY));
+    if(!Array.isArray(staff))continue;
+    for(var k=0;k<staff.length;k++){var m=staff[k];if(m&&m.id&&String(m.telegramId||'')===id&&m.active!==false){if(comp&&comp.status==='blocked'){blocked=true;continue}return m.id==='tenant-leader'?{mode:'owner',companyId:cid}:{mode:'worker',companyId:cid,memberId:String(m.id)}}}
+  }
+  return {deny:blocked?'blocked':'unknown'};
+}
+function applyAccess(a){
+  if(a.mode==='super'){
+    var saved=pj(nGet(CTX_KEY));
+    if(!(saved&&saved.superPreview&&['owner','worker','super'].indexOf(saved.mode)>=0))nSet(CTX_KEY,JSON.stringify({mode:'super',companyId:'main',memberId:'',superPreview:true}));
+    return;
+  }
+  nSet(CTX_KEY,JSON.stringify({mode:a.mode,companyId:a.companyId,memberId:a.memberId||'',superPreview:false}));
+  try{for(var i=sessionStorage.length-1;i>=0;i--){var k=sessionStorage.key(i);if(k&&k.indexOf('gy_arrow_preview')===0)sessionStorage.removeItem(k)}}catch(e){}
+}
+var deniedEl=null,deniedTimer=null;
+function showDenied(a){
+  if(deniedEl){return}
+  var id=tgId();
+  deniedEl=document.createElement('div');deniedEl.className='gysync-shade';
+  var body=a.deny==='notg'
+    ?'<h2>Ilovani Telegram orqali oching</h2><p>Bu ilova faqat Telegram bot ichida ishlaydi: shu orqali kimligingiz aniqlanadi.</p>'
+    :a.deny==='blocked'
+    ?'<h2>Ishxona vaqtincha yopilgan</h2><p>Ishxonangiz hozir foydalanishga yopiq. Rahbaringiz bilan bog‘laning.</p>'
+    :'<h2>Sizga hali ruxsat berilmagan</h2><p>Quyidagi Telegram ID raqamingizni rahbaringizga yuboring. U sizni xodim sifatida qo‘shgach, ilova o‘zi ochiladi.</p>'+
+     '<div class="gysync-code"><strong>'+esc(id)+'</strong><button type="button" class="gysync-btn secondary" data-copy-id>Nusxalash</button></div>';
+  deniedEl.innerHTML='<div class="gysync-card"><div class="gysync-brand">YANGI DUNYO</div>'+body+
+    (active?'<button type="button" class="gysync-btn ghost" data-other-code>Boshqa ishxona kodini kiritish</button>':'')+'</div>';
+  document.body.appendChild(deniedEl);
+  var cp=deniedEl.querySelector('[data-copy-id]');if(cp)cp.onclick=function(){copyText(id,this)};
+  var oc=deniedEl.querySelector('[data-other-code]');if(oc)oc.onclick=function(){clearSharedLocal();nSet(WS_KEY,null);location.reload()};
+  // Rahbar qo'shishi bilan avtomatik ochiladi
+  deniedTimer=setInterval(function(){var b=resolveAccess();if(!b.deny){clearInterval(deniedTimer);deniedEl.remove();deniedEl=null;applyAccess(b);appGate=false;startApp()}},2000);
+}
+var appGate=false;
 
 /* ---------- Ishxona kodi */
 function normCode(c){return String(c||'').toUpperCase().replace(/\s+/g,'')}
@@ -361,11 +418,11 @@ function showJoin(){
     '<button class="gysync-btn" type="submit">Kirish</button>'+
     '<div class="gysync-new" hidden><div class="gysync-code"><strong></strong><button type="button" class="gysync-btn secondary" data-copy>Nusxalash</button></div>'+
     '<p class="gysync-note" style="margin-top:10px">Bu kod — ishxonangiz kaliti. Uni saqlab qo‘ying va faqat o‘z xodimlaringizga yuboring.</p></div>'+
-    '<button class="gysync-btn ghost" type="button" data-new>Men rahbarman — yangi ishxona ochish</button>'+
+    (isSuper(tgId())?'<button class="gysync-btn ghost" type="button" data-new>Yangi ishxona kodi yaratish (Super Admin)</button>':'')+
   '</form>';
   document.body.appendChild(shade);
   var form=shade.querySelector('form'),input=form.querySelector('input'),err=form.querySelector('.gysync-err'),box=form.querySelector('.gysync-new');
-  form.querySelector('[data-new]').onclick=function(){var c=newCode();input.value=c;box.hidden=false;box.querySelector('strong').textContent=c;this.hidden=true;err.hidden=true};
+  var nb=form.querySelector('[data-new]');if(nb)nb.onclick=function(){var c=newCode();input.value=c;box.hidden=false;box.querySelector('strong').textContent=c;this.hidden=true;err.hidden=true};
   form.querySelector('[data-copy]').onclick=function(){copyText(input.value,this)};
   form.onsubmit=function(e){
     e.preventDefault();var c=normCode(input.value);
@@ -5599,7 +5656,7 @@ function dashboard(){
   <button type="button" class="gy-dashboard-shortcut-card" data-nav="gyAdmin" aria-label="Super Admin · Ishxonalar bo‘limini ochish"><span class="shortcut-head"><span class="symbol">${ic('warehouse')}</span><span class="shortcut-arrow">${ic('arrow')}</span></span><strong>Super Admin · Ishxonalar</strong><small>Rahbarlar · Ruxsatlar · Litsenziya</small></button>
  </div>`:`<button type="button" class="gy-chat-shortcut" data-nav="chat" aria-label="Ichki chat bo‘limini ochish"><span class="symbol">${ic('message')}</span><span class="info"><strong>Ichki chat</strong><small>Umumiy guruh · Xodimlar bilan suhbat · Buyurtma ulashish</small></span>${ic('arrow')}</button>`}
   <div class="owner-section"><h2>Buyurtmalar bo‘limlari</h2><span class="chip">${gyVisibleSections().length} bo‘lim</span></div>
- ${orderSectionNavigation(tiles.filter(([key])=>gyModeIsVisible(key)),c)}<p class="tagline">Sinov prototipi. Ma’lumotlar shu brauzerda saqlanadi; boshqa qurilmalar bilan sinxronlanmaydi.</p>`;
+ ${orderSectionNavigation(tiles.filter(([key])=>gyModeIsVisible(key)),c)}`;
 }
 function gyxPhone(o){
   const raw=String(o.phone||''),digits=raw.replace(/\D/g,'');
@@ -7012,7 +7069,7 @@ function gySaasIsAllowed(page){
 function gySaasAfterRender(){
  if(view==='gyAdmin')return;
  const current=gySaasCompany(gySaasContext.companyId);
- const header=document.querySelector('.gy-header .eyebrow');if(header&&current)header.textContent=current.name+' · '+(gySaasContext.mode==='worker'?'XODIM SINOVI':'ISHXONA');
+ const header=document.querySelector('.gy-header .eyebrow');if(header&&current)header.textContent=current.name+' · '+(gySaasContext.mode==='worker'?(gySaasContext.superPreview?'XODIM SINOVI':'XODIM'):'ISHXONA');
  if(gySaasContext.mode==='worker'){
    document.querySelectorAll('.gy-header [data-nav="settings"]').forEach(x=>x.hidden=true);
  }
@@ -7027,7 +7084,7 @@ function gySaasAfterRender(){
  }
  if(view==='delivery'&&!gySaasIsAllowed('deliveryPlans'))document.querySelectorAll('[data-action="gyDeliveryScreenSchedule"]').forEach(x=>x.hidden=true);
  if(view==='dashboard'&&gySaasContext.mode==='owner'&&gySaasContext.superPreview){const banner=document.createElement('div');banner.className='gysaas-panel';banner.style.cssText='padding:11px 13px;margin:0 0 13px;display:flex;align-items:center;justify-content:space-between;gap:8px';banner.innerHTML=`<span class="gysaas-company-marker">${esc(current?.name||'Ishxona')} · Rahbar ko‘rinishi</span><button type="button" class="gysaas-soft" data-gysaas="return">Super Admin ${ic('arrow','small')}</button>`;main.insertBefore(banner,main.firstChild);}
- if(view==='dashboard'&&gySaasContext.mode==='worker'){const badge=document.createElement('div');badge.className='gysaas-alert';const member=gyStaffRows.find(s=>s.id===gySaasContext.memberId);badge.innerHTML=`<strong>${esc(member?.name||'Xodim')}</strong> · Ruxsat berilgan bo‘limlar (mahalliy sinov). <button type="button" class="gysaas-soft" data-gysaas="return">Sinovni tugatish</button>`;main.insertBefore(badge,main.firstChild)}
+ if(view==='dashboard'&&gySaasContext.mode==='worker'&&gySaasContext.superPreview){const badge=document.createElement('div');badge.className='gysaas-alert';const member=gyStaffRows.find(s=>s.id===gySaasContext.memberId);badge.innerHTML=`<strong>${esc(member?.name||'Xodim')}</strong> · Ruxsat berilgan bo‘limlar (mahalliy sinov). <button type="button" class="gysaas-soft" data-gysaas="return">Sinovni tugatish</button>`;main.insertBefore(badge,main.firstChild)}
 }
 
 
@@ -9224,6 +9281,15 @@ window.__gyAppHot=function(raw){const b=gySyncBaseKey(raw);if(gyScopedKey(b)!==S
 window.__gyAppRefresh=function(keys){for(const raw of keys){const b=gySyncBaseKey(raw);if(gyScopedKey(b)===String(raw))gySyncLoaders[b]?.()}render()};
 window.__gyAppBusy=function(){return !!modal||!!gyNoticeOpen};
 function gyNewOrderId(n){const tag=window.__gySyncDeviceTag?.()||'';return 'GY-'+n+(tag?'-'+tag:'')}
+/* Rahbar ilovaga birinchi marta o‘z Telegram ID’si bilan kirganda ishxona “ulangan” bo‘ladi (sinov muddati shu kundan boshlanadi). */
+setTimeout(()=>{try{
+ if(gySaasContext.mode!=='owner'||gySaasContext.superPreview)return;
+ const c=gySaasCompany(gySaasContext.companyId),tg=gyStaffTelegramSession();
+ if(!c||c.joined||c.status==='blocked'||!tg||String(c.leaderTelegramId||'')!==tg.id)return;
+ c.joined=true;c.inviteCode='';
+ if(c.planId==='trial'){c.subscriptionPending=false;c.subscriptionStart=dateKey();c.expires=gySubDate(c.planDays||gySubPlan(c)?.days||15)}
+ gySaasLog(c.id,'Rahbar ilovaga ulandi');gySaasWrite();render();
+}catch(e){console.warn(e)}},0);
 
 })();
 </script>
