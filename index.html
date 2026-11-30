@@ -15,6 +15,8 @@
   try { localStorage.setItem('gilam_flow_demo_theme','light'); } catch (_) {}
 })();
 </script>
+<link rel="icon" type="image/png" href="favicon-64.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style id="gy-sync-style">
 .gysync-shade{position:fixed;inset:0;z-index:2147483000;background:var(--bg,#f5f7fb);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font-family:inherit;color:var(--ink,#182b45)}
 .gysync-shade.is-sheet{background:rgba(5,18,38,.56);align-items:flex-end;padding:0}
@@ -33,6 +35,8 @@
 .gysync-row{display:flex;gap:8px}.gysync-row>*{flex:1}
 .gysync-code{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--blue-lt,#eaf2ff);border-radius:14px;padding:12px 14px}
 .gysync-code strong{font-size:1rem;letter-spacing:.03em;white-space:nowrap}
+
+.gysync-home{display:flex;gap:14px;align-items:center}.gysync-home h2{margin-bottom:6px}.gysync-home img{width:64px;height:64px;border-radius:16px;flex:none;box-shadow:0 6px 18px rgba(36,105,234,.25)}
 .gysync-err{color:var(--red,#bd3c43)!important;font-weight:600}
 .gysync-note{background:var(--amber-bg,#fff5df);color:var(--amber,#a36614)!important;border-radius:12px;padding:10px 12px}
 .gysync-badge{position:fixed;left:0;right:0;top:0;z-index:2147482000;background:rgba(16,42,79,.94);color:#fff;font:600 .72rem/1.25 system-ui,sans-serif;padding:calc(4px + env(safe-area-inset-top)) 12px 4px;pointer-events:none;text-align:center;transition:opacity .25s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -360,6 +364,7 @@ function startApp(){
   }
   runDeferred();
   badge();
+  setTimeout(maybeOfferHome,4000);
 }
 
 /* ---------- Kirish huquqi: kim qaysi rolda kiradi (Telegram ID bo'yicha) ---------- */
@@ -510,6 +515,7 @@ function showSheet(){
     '<div class="gysync-code"><strong>'+esc(code)+'</strong><button type="button" class="gysync-btn secondary" data-copy-code>Nusxalash</button></div>'+
     (link?'<div class="gysync-row"><button type="button" class="gysync-btn" data-share>Xodimni taklif qilish</button><button type="button" class="gysync-btn secondary" data-copy-link>Havolani nusxalash</button></div>':'')+
     '<p>Holat: '+(online?'internetga ulangan ✓':'internet yo‘q — o‘zgarishlar keyin yuboriladi')+(outbox.batches.length?' · yuborilishi kutilmoqda: '+outbox.batches.length:'')+'</p>'+
+    (homeSupported()?'<button type="button" class="gysync-btn secondary" data-home-add>📲 Telefon ekraniga qo‘shish</button>':'')+
     (isSuper(tgId())?'<button type="button" class="gysync-btn secondary" data-backups>Zaxira nusxalari</button>':'')+
     '<button type="button" class="gysync-btn danger" data-leave>Boshqa ishxonaga o‘tish</button>'+
     '<button type="button" class="gysync-btn ghost" data-close>Yopish</button>'+
@@ -526,6 +532,7 @@ function showSheet(){
     try{if(inTelegram&&tg.openTelegramLink){tg.openTelegramLink(url);return}}catch(e){}
     window.open(url,'_blank');
   };
+  var hb=shade.querySelector('[data-home-add]');if(hb)hb.onclick=function(){close();addHome()};
   var bkb=shade.querySelector('[data-backups]');if(bkb)bkb.onclick=function(){showBackups(shade.querySelector('.gysync-card'))};
   shade.querySelector('[data-leave]').onclick=function(){
     var warn=outbox.batches.length?'\n\nDiqqat: hali yuborilmagan o‘zgarishlar bor, ular yo‘qoladi.':'';
@@ -593,6 +600,26 @@ function showBackups(card){
       restoreBackup(d,function(err,n){if(err){b.textContent='Xato';alert('Tiklab bo‘lmadi: '+err);return}alert(n?n+' ta yozuv qaytarildi. Ilova yangilanadi.':'Bu nusxada o‘chib ketgan yozuv topilmadi.');if(n)location.reload();else{b.disabled=false;b.textContent='Tiklash'}});
     }});
   });
+}
+
+
+/* ---------- Telefon bosh ekraniga ilova belgisi ---------- */
+var HOME_KEY='gy_home_offer_v1';
+function homeSupported(){try{return !!(tg&&inTelegram&&tg.addToHomeScreen&&tg.isVersionAtLeast&&tg.isVersionAtLeast('8.0'))}catch(e){return false}}
+function addHome(){try{tg.addToHomeScreen()}catch(e){}}
+function showHomeOffer(){
+  if(document.querySelector('.gysync-shade'))return;
+  var shade=document.createElement('div');shade.className='gysync-shade is-sheet';
+  shade.innerHTML='<div class="gysync-card" role="dialog" aria-modal="true" aria-label="Ilovani ekranga qo‘shish"><div class="gysync-home"><img src="apple-touch-icon.png" alt=""><div><h2>Telefon ekraniga qo‘shing</h2><p>Ilova boshqa dasturlar kabi alohida belgi bo‘lib turadi — botga kirmasdan bir bosishda ochiladi.</p></div></div><button type="button" class="gysync-btn" data-home-add>Ekranga qo‘shish</button><button type="button" class="gysync-btn ghost" data-home-later>Keyinroq</button></div>';
+  document.body.appendChild(shade);
+  function close(){nSet(HOME_KEY,'1');shade.remove()}
+  shade.addEventListener('click',function(e){if(e.target===shade)close()});
+  shade.querySelector('[data-home-later]').onclick=close;
+  shade.querySelector('[data-home-add]').onclick=function(){close();addHome()};
+}
+function maybeOfferHome(){
+  if(!homeSupported()||nGet(HOME_KEY))return;
+  try{tg.checkHomeScreenStatus(function(st){if(st==='missed'||st==='unknown')showHomeOffer();else if(st==='added')nSet(HOME_KEY,'1')})}catch(e){}
 }
 
 /* ---------- Telegram */
