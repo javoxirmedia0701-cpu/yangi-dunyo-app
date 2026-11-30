@@ -59,7 +59,9 @@ var CONFIG={
   //    Masalan: 'https://t.me/yangidunyo_bot/app'  yoki  'https://t.me/yangidunyo_bot'
   appLink:'https://t.me/yangidunyo_ishxona_bot',
   // 3) Super Admin(lar)ning Telegram ID raqami. Faqat shular barcha ishxonalarni boshqaradi.
-  superAdmins:['6896955995']
+  superAdmins:['6896955995'],
+  // 4) Telegram xabarnoma serveri (Cloudflare Worker) manzili. Bo'sh bo'lsa xabarnoma yuborilmaydi.
+  notifyURL:''
 };
 
 /* Xodimlar o'rtasida umumiy bo'ladigan ma'lumotlar. Qolgan hammasi (mavzu, shrift,
@@ -191,10 +193,44 @@ function ack(id){outbox.batches=outbox.batches.filter(function(b){return b.id>id
 function baseEnc(k){if(baseEncCache.hasOwnProperty(k))return baseEncCache[k];var b=base.hasOwnProperty(k)?base[k]:null;return baseEncCache[k]=(b===null?null:encTop(b))}
 function setBase(k,v){base[k]=v;delete baseEncCache[k]}
 
+
+/* ---------- Telegram xabarnomalari: yangi buyurtma va bosqich o'zgarishi ---------- */
+var STAGE_LABEL={pickup:'Olish kerak',received:'Olingan',wash:'Yuvish',dry:'Quritish',pack:'Qadoqlash',delivery:'Yetkazish',warehouse:'Ombor',ready:'Tayyor',debt:'Qarzdor'};
+var suppressNotify=false;
+function orderEvents(k,oldStr,newStr){
+  if(!CONFIG.notifyURL||!appStarted||suppressNotify||oldStr==null||newStr==null||!tg||!tg.initData)return;
+  if(k.replace(TENANT_RE,'')!==ORDERS)return;
+  var m=k.match(/^gy_saas_tenant_([a-z0-9-]+)::/),cid=m?m[1]:'main';
+  var a=pj(oldStr),n=pj(newStr);if(!Array.isArray(a)||!Array.isArray(n))return;
+  var om={};a.forEach(function(o){if(o&&o.id)om[o.id]=o});
+  var ev=[];n.forEach(function(o){if(!o||!o.id)return;var p=om[o.id];if(!p)ev.push({type:'new',o:o});else if(p.stage!==o.stage&&STAGE_LABEL[o.stage])ev.push({type:'stage',o:o,from:p.stage})});
+  if(!ev.length||ev.length>5)return;
+  ev.forEach(function(e){sendNotify(cid,e)});
+}
+function recipients(cid,stage,withLeader){
+  var me=tgId(),ids={};
+  var staff=pj(rawGet(cid==='main'?STAFF_KEY:'gy_saas_tenant_'+cid+'::'+STAFF_KEY));
+  (Array.isArray(staff)?staff:[]).forEach(function(m){if(m&&m.telegramId&&m.active!==false&&Array.isArray(m.sections)&&m.sections.indexOf(stage)>=0)ids[String(m.telegramId)]=1});
+  if(withLeader){
+    if(cid==='main')(CONFIG.superAdmins||[]).forEach(function(x){ids[String(x)]=1});
+    else{var saas=pj(rawGet(SAAS_KEY)),c=(saas&&saas.companies||[]).filter(function(x){return x&&x.id===cid})[0];if(c&&c.leaderTelegramId)ids[String(c.leaderTelegramId)]=1}
+  }
+  delete ids[me];return Object.keys(ids);
+}
+function sendNotify(cid,e){
+  var o=e.o,addr=String(o.address||'').slice(0,120),phone=String(o.phone||'');
+  var to=recipients(cid,o.stage,e.type==='new');if(!to.length)return;
+  var text=e.type==='new'
+    ?'🆕 Yangi buyurtma'+(o.id?' '+o.id:'')+'\n📍 '+addr+(phone?'\n📞 '+phone:'')+'\n🗂 '+(STAGE_LABEL[o.stage]||o.stage)
+    :'📦 Buyurtma '+o.id+': '+(STAGE_LABEL[e.from]||e.from||'')+' → '+STAGE_LABEL[o.stage]+'\n📍 '+addr;
+  try{fetch(CONFIG.notifyURL,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData,ws:code,to:to,text:text})}).catch(function(){})}catch(err){}
+}
+
 /* Ilova har safar umumiy ma'lumotni saqlaganda chaqiriladi. */
 function onWrite(k,v){
   if(!active||!isShared(k))return;
   v=v===null||v===undefined?null:String(v);
+  try{orderEvents(k,base.hasOwnProperty(k)?base[k]:null,v)}catch(e){}
   var ne=v===null?null:encTop(v),ops={};
   diff('kv/'+encS(k),baseEnc(k),ne,ops);
   base[k]=v;baseEncCache[k]=ne;
@@ -529,7 +565,7 @@ function mergeMissing(cur,old){
 function restoreBackup(day,done){
   if(!root)return done('Internetga ulanmagan');
   root.child('backups/d/'+day+'/kv').once('value',function(s){
-    var kv=s.val()||{},total=0;
+    var kv=s.val()||{},total=0;suppressNotify=true;
     Object.keys(kv).forEach(function(ek){
       var k=decS(ek);if(!isShared(k))return;
       var oldStr=recon(kv[ek]);if(oldStr===null)return;
@@ -540,7 +576,7 @@ function restoreBackup(day,done){
       var r=mergeMissing(cur,old);if(!r)return;
       var v=JSON.stringify(r.v);rawSet(k,v);onWrite(k,v);total+=r.n;
     });
-    done(null,total);
+    suppressNotify=false;done(null,total);
   },function(e){done(String(e&&e.message||e))});
 }
 function showBackups(card){
