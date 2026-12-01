@@ -729,7 +729,7 @@ var HOME_KEY='gy_home_offer_v1';
 function homeSupported(){try{return !!(tg&&inTelegram&&tg.addToHomeScreen&&tg.isVersionAtLeast&&tg.isVersionAtLeast('8.0'))}catch(e){return false}}
 function addHome(){try{tg.addToHomeScreen()}catch(e){}}
 var homeTries=0;
-function homeBlocked(){return !!document.querySelector('.gysync-shade,.sheet-overlay,#gySubOverlay,.modal-backdrop,[role=dialog][aria-modal=true]')}
+function homeBlocked(){return !!document.querySelector('.gysync-shade,.sheet-overlay,#gySubOverlay,.modal-backdrop,[role=dialog][aria-modal=true],[role=alertdialog],.gyn-confirm-layer,.gyl-screen,.gyl-shade')}
 function showHomeOffer(){
   if(homeBlocked()){if(++homeTries<12)setTimeout(showHomeOffer,5000);return}
   var shade=document.createElement('div');shade.className='gysync-shade is-sheet';
@@ -6107,7 +6107,7 @@ function gyDeliveryProfilePanel(){
 function gyDeliveryPickupCard(o,inProfile=false){
  const owner=gyDeliveryOwner(o),mine=!!owner&&gyDeliveryMine(o);
  if(!inProfile&&mine)inProfile=true;
- const actions=(!inProfile&&owner)?`${gyxPickupCall(o)}${btn('gyDeliveryPlan','Rejalash','calendar','outline',`data-id="${esc(o.id)}"`)}`:inProfile
+ const actions=(!inProfile&&owner)?`${gyxPickupCall(o)}${typeof gyCanRelease==='function'&&gyCanRelease()?btn('gyDeliveryRelease','Bo‘shatish','close','outline',`data-id="${esc(o.id)}"`):''}${btn('gyDeliveryPlan','Rejalash','calendar','outline',`data-id="${esc(o.id)}"`)}`:inProfile
    ?`${gyxPickupCall(o)}${btn('gyDeliveryUnclaim','Qaytarish','arrow','outline',`data-id="${esc(o.id)}"`)}${btn('openPayment','Yetkazildi','check','primary',`data-id="${esc(o.id)}"`)}`
    :`${gyxPickupCall(o)}${btn('deliveryThumb','Olib boraman','check','outline',`data-id="${esc(o.id)}"`)}${btn('gyDeliveryPlan','Rejalash','calendar','outline',`data-id="${esc(o.id)}"`)}`;
  return `<article class="gyx-order gy-delivery-card gy-iconless ${inProfile?'gy-delivery-own':''}">
@@ -9851,6 +9851,25 @@ function gyMe(){
  const pic=[row?.telegramPhotoUrl,u.photo_url].find(x=>typeof x==='string'&&/^https:\/\//.test(x))||'';
  return {id,name,avatar:pic};
 }
+/* Yetkazish: boshqa xodim belgilagan buyurtmani rahbar / super admin bo'shata oladi */
+function gyCanRelease(){
+ if(gySaasContext.mode==='super'||gySaasContext.mode==='owner')return true;
+ const me=gyMe();if(!me)return false;
+ const row=(Array.isArray(gyStaffRows)?gyStaffRows:[]).find(m=>m&&String(m.telegramId||'')===me.id);
+ return !!row&&(row.role==='admin'||row.id==='tenant-leader');
+}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-action=gyDeliveryRelease]');if(!b)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const o=orders.find(x=>x.id===b.dataset.id);if(!o||o.stage!=='delivery'||!gyCanRelease())return;
+ const who=gyDeliveryOwner(o)?.name||'xodim';
+ if(!(await gynConfirm(`${who} belgilagan buyurtma bo‘shatilsinmi? Keyin uni istalgan haydovchi «Olib boraman» deb olishi mumkin.`,'Buyurtmani bo‘shatish')))return;
+ const prev={owner:o.deliveryOwner,at:o.deliveryClaimedAt,reactions:o.deliveryReactions};
+ o.deliveryOwner=null;o.deliveryClaimedAt=null;o.deliveryReactions=[];
+ if(!persist()){o.deliveryOwner=prev.owner;o.deliveryClaimedAt=prev.at;o.deliveryReactions=prev.reactions;return}
+ try{registerEvent('delivery_released',o,{driver:who})}catch(_e){}
+ render();notify('Buyurtma bo‘shatildi — endi «Olib boraman» tugmasi chiqadi','success');
+},true);
 
 /* ===== Joylashuv: Olish kerak (Telegram uslubida olish) → Olingan (belgi) → Yetkazish (navigator) ===== */
 Object.assign(icons,{link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',target:'<path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="5"/>',send:'<path d="M3 11l18-8-8 18-2-8z"/>'});
