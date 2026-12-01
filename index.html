@@ -6114,6 +6114,7 @@ function gyDeliveryPickupCard(o,inProfile=false){
   <div class="gyx-order-head"><div class="gyx-main"><div class="gyx-contact-block"><div class="gyx-address">${esc(o.address)}</div><div class="gyx-phone">${gyxPhone(o)}</div></div></div>
    <div class="gyx-side"><button type="button" class="gy-delivery-detail-trigger" data-action="openOrderDetails" data-id="${esc(o.id)}" aria-label="Buyurtma tafsilotlari" aria-haspopup="dialog">${ic('list','small')}</button></div>
   </div>
+  ${typeof gylDeliveryStrip==='function'?gylDeliveryStrip(o):''}
   ${owner?gyxDriverVisual({...o,deliveryReactions:gyxDeliveryDriverList(o).length?o.deliveryReactions:[owner]},'delivery'):''}
   <div class="gyx-order-actions gy-delivery-actions">${actions}</div>
  </article>`;
@@ -9851,6 +9852,260 @@ function gyMe(){
  const pic=[row?.telegramPhotoUrl,u.photo_url].find(x=>typeof x==='string'&&/^https:\/\//.test(x))||'';
  return {id,name,avatar:pic};
 }
+
+/* ===== Joylashuv: Olish kerak (Telegram uslubida olish) → Olingan (belgi) → Yetkazish (navigator) ===== */
+Object.assign(icons,{link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',target:'<path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="5"/>',send:'<path d="M3 11l18-8-8 18-2-8z"/>'});
+const GYL={map:null,mapPromise:null,fix:null,watchStop:null,orderId:'',mode:'menu',onDone:null};
+function gylValid(l){return !!l&&Number.isFinite(Number(l.lat))&&Number.isFinite(Number(l.lng))&&Math.abs(l.lat)<=90&&Math.abs(l.lng)<=180}
+function gylWhen(l){try{if(!l?.at)return '';const d=new Date(l.at);if(isNaN(d))return '';const M=['yan','fev','mar','apr','may','iyn','iyl','avg','sen','okt','noy','dek'];return d.getDate()+'-'+M[d.getMonth()]+', '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}catch(e){return ''}}
+function gylPrevious(o){
+ const digits=String(o.phone||'').replace(/\D/g,'').slice(-9);
+ return orders.filter(x=>x&&x.id!==o.id&&gylValid(x.location)&&((o.customerId&&x.customerId===o.customerId)||(digits&&String(x.phone||'').replace(/\D/g,'').slice(-9)===digits)))
+  .sort((a,b)=>String(b.location.at||'').localeCompare(String(a.location.at||'')))[0]||null;
+}
+function gylLeaflet(){
+ if(window.L&&window.L.map)return Promise.resolve(window.L);
+ if(GYL.mapPromise)return GYL.mapPromise;
+ const css=[ 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'];
+ const js=['https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
+ if(!document.getElementById('gylCss')){const l=document.createElement('link');l.id='gylCss';l.rel='stylesheet';l.href=css[0];l.onerror=()=>{l.href=css[1]};document.head.append(l)}
+ const load=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{s.remove();rej()};document.head.append(s)});
+ GYL.mapPromise=load(js[0]).catch(()=>load(js[1])).then(()=>window.L).catch(()=>{GYL.mapPromise=null;return null});
+ return GYL.mapPromise;
+}
+function gylTiles(L,map){L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,subdomains:'abcd',attribution:'© OpenStreetMap · © CARTO'}).addTo(map)}
+const GYL_DEFAULT=[40.9983,71.6726]; // Namangan
+/* Joriy joylashuv: avval Telegram LocationManager, bo'lmasa brauzer GPS */
+function gylLocate(cb){
+ let done=false;const finish=(v,err)=>{if(done)return;done=true;cb(v,err)};
+ const viaBrowser=()=>{
+  if(!navigator.geolocation)return finish(null,'GPS bu qurilmada ishlamaydi');
+  navigator.geolocation.getCurrentPosition(p=>finish({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),e=>finish(null,e.code===1?'Joylashuvga ruxsat berilmagan':'GPS joylashuvni aniqlay olmadi'),{enableHighAccuracy:true,timeout:20000,maximumAge:5000});
+ };
+ const tg=window.Telegram?.WebApp,lm=tg?.LocationManager;
+ try{
+  if(lm&&tg.isVersionAtLeast?.('8.0')){
+   const go=()=>{if(!lm.isLocationAvailable)return viaBrowser();
+    lm.getLocation(d=>{if(d&&Number.isFinite(d.latitude))finish({lat:d.latitude,lng:d.longitude,accuracy:d.horizontal_accuracy??null});else if(lm.isAccessRequested&&!lm.isAccessGranted)finish(null,'denied');else viaBrowser()})};
+   if(lm.isInited)go();else lm.init(go);
+   return;
+  }
+ }catch(e){}
+ viaBrowser();
+}
+function gylParse(raw){
+ raw=String(raw||'').trim();if(!raw)return null;
+ let m=raw.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/)||raw.match(/[?&](?:q|ll|query|destination|daddr|rtext=~?)=?(-?\d{1,2}\.\d+)(?:,|%2C)\s*(-?\d{1,3}\.\d+)/i)||raw.match(/[?&]ll=(-?\d{1,3}\.\d+)(?:,|%2C)(-?\d{1,2}\.\d+)/i)||raw.match(/geo:(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/i)||raw.match(/(-?\d{1,2}\.\d{3,})\s*[,;\s]\s*(-?\d{1,3}\.\d{3,})/);
+ if(!m)return null;
+ let a=Number(m[1]),b=Number(m[2]);
+ if(/yandex/i.test(raw)&&/[?&]ll=/i.test(raw)&&!/rtext/i.test(raw)){const t=a;a=b;b=t} // Yandex: ll=uzunlik,kenglik
+ if(Math.abs(a)>90&&Math.abs(b)<=90){const t=a;a=b;b=t}
+ return Math.abs(a)<=90&&Math.abs(b)<=180?{lat:a,lng:b}:null;
+}
+function gylSave(o,loc,source){
+ const me=gyxCurrentDriver(),old=o.location;
+ o.location={lat:Number(loc.lat),lng:Number(loc.lng),accuracy:loc.accuracy!=null?Math.round(Number(loc.accuracy)):null,source,at:new Date().toISOString(),by:me.name||''};
+ if(!persist()){o.location=old;return false}
+ return true;
+}
+function gylClose(){document.getElementById('gylSheet')?.remove();try{GYL.map?.remove()}catch(e){}GYL.map=null;document.body.classList.remove('gyl-open')}
+const GYL_PIN=`<svg width="40" height="54" viewBox="0 0 40 56" aria-hidden="true"><ellipse cx="20" cy="52" rx="7" ry="3" fill="rgba(24,43,69,.25)"/><path d="M20 2C10.6 2 3 9.4 3 18.6 3 31 20 50 20 50s17-19 17-31.4C37 9.4 29.4 2 20 2z" fill="#e5484d"/><circle cx="20" cy="18" r="6.5" fill="#fff"/></svg>`;
+function gylRow(cls,icon,title,sub,attrs){return `<button type="button" class="gyl-row ${cls}" ${attrs}><span class="gyl-ico">${ic(icon)}</span><span class="gyl-copy"><b>${title}</b><small>${sub}</small></span></button>`}
+/* Olish kerak: "Gilam olindi" → joylashuv oynasi */
+function gylOpenCapture(id,onDone){
+ const o=orders.find(x=>x.id===id);if(!o)return;
+ gylClose();GYL.orderId=id;GYL.onDone=onDone;GYL.fix=null;
+ const prev=gylPrevious(o);
+ const el=document.createElement('div');el.id='gylSheet';el.className='gyl-screen';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Mijoz uyi joylashuvi');
+ el.innerHTML=`<div class="gyl-map" data-gyl-map><div class="gyl-map-fallback">${ic('map')}<span>Xarita yuklanmoqda…</span></div><div class="gyl-center-pin" hidden>${GYL_PIN}</div><div class="gyl-hint" hidden>Xaritani suring — pin joyida turadi</div></div>
+  <div class="gyl-top"><button type="button" class="gyl-fab" data-gyl="close" aria-label="Orqaga">${ic('arrow')}</button><form class="gyl-search" data-gyl-search><span>${ic('search','small')}</span><input type="search" enterkeyhint="search" placeholder="Manzilni qidirish" aria-label="Manzilni qidirish" autocomplete="off"></form></div>
+  <button type="button" class="gyl-fab gyl-me" data-gyl="me" aria-label="Mening joylashuvim">${ic('target')}</button>
+  <section class="gyl-panel" data-gyl-panel="menu"><div class="gyl-handle"></div>
+   <div class="gyl-title"><strong>Mijoz uyi joylashuvi</strong><small>Gilam olindi · ${esc(o.address||'')}${o.phone?' · '+esc(o.phone):''}</small></div>
+   ${gylRow('is-blue','pin','Hozirgi joylashuvimni yuborish','<span data-gyl-acc>Aniqlanmoqda…</span>','data-gyl="gps"')}
+   ${gylRow('is-green','pin','Xaritadan tanlash','Pinni surib, aniq uyni belgilang','data-gyl="pick"')}
+   ${gylRow('','link','Lokatsiya havolasini qo‘yish','Mijoz Telegram yoki Google xaritadan yuborgan','data-gyl="link"')}
+   <div class="gyl-linkbox" hidden><input type="text" inputmode="url" placeholder="Havola yoki 40.9983, 71.6726" aria-label="Lokatsiya havolasi yoki koordinata"><button type="button" class="btn primary" data-gyl="linkSave">Saqlash</button></div>
+   ${prev?`<div class="gyl-sep"></div><div class="gyl-label">BU MIJOZNING AVVALGI JOYLASHUVI</div>${gylRow('','clock',esc(prev.address||'Avvalgi manzil'),`${esc(gylWhen(prev.location)||'saqlangan')} · mijozlar bazasidan`,`data-gyl="prev" data-prev="${esc(prev.id)}"`)}`:''}
+   <button type="button" class="gyl-skip" data-gyl="skip">Joylashuvsiz davom etish</button>
+  </section>
+  <section class="gyl-panel gyl-pick" data-gyl-panel="pick" hidden>
+   <div class="gyl-pick-row"><span class="gyl-ico is-red">${ic('pin')}</span><div class="gyl-copy"><b data-gyl-addr>${esc(o.address||'Tanlangan nuqta')}</b><small data-gyl-coord>—</small></div></div>
+   <button type="button" class="btn primary full" data-gyl="pickSave">Joylashuvni saqlash</button>
+   <small class="gyl-note">Saqlangach buyurtma «Olingan» bo‘limiga o‘tadi</small>
+  </section>`;
+ document.body.append(el);document.body.classList.add('gyl-open');
+ const accEl=()=>el.querySelector('[data-gyl-acc]');
+ // GPS — oyna ochilishi bilan aniqlashni boshlaymiz
+ gylLocate((v,err)=>{
+  if(!document.body.contains(el))return;
+  if(v){GYL.fix=v;const a=accEl();if(a)a.textContent=v.accuracy!=null?Math.round(v.accuracy)+' metrgacha aniq':'Joylashuv aniqlandi';gylShowFix()}
+  else{const a=accEl();if(a)a.textContent=err==='denied'?'Ruxsat berilmagan — bosib, ruxsat bering':(err||'Aniqlab bo‘lmadi')}
+ });
+ gylMakeMap(el,prev?.location||o.location||null);
+}
+function gylShowFix(){
+ const L=window.L,map=GYL.map,f=GYL.fix;if(!L||!map||!f)return;
+ try{GYL.fixLayer?.remove()}catch(e){}
+ GYL.fixLayer=L.layerGroup([L.circle([f.lat,f.lng],{radius:Math.max(8,f.accuracy||20),color:'#2469ea',weight:1,fillColor:'#2469ea',fillOpacity:.12}),L.circleMarker([f.lat,f.lng],{radius:7,color:'#fff',weight:3,fillColor:'#2469ea',fillOpacity:1})]).addTo(map);
+ if(GYL.mode==='menu')map.setView([f.lat,f.lng],17);
+}
+function gylMakeMap(el,start){
+ gylLeaflet().then(L=>{
+  const box=el.querySelector('[data-gyl-map]');if(!document.body.contains(el)||!box)return;
+  if(!L){box.querySelector('.gyl-map-fallback span').textContent='Xarita yuklanmadi — GPS yoki havola orqali saqlang';return}
+  box.querySelector('.gyl-map-fallback')?.remove();
+  const holder=document.createElement('div');holder.className='gyl-leaflet';box.prepend(holder);
+  const c=gylValid(GYL.fix)?[GYL.fix.lat,GYL.fix.lng]:gylValid(start)?[start.lat,start.lng]:GYL_DEFAULT;
+  GYL.map=L.map(holder,{zoomControl:false,attributionControl:true}).setView(c,gylValid(GYL.fix)||gylValid(start)?17:13);
+  gylTiles(L,GYL.map);gylShowFix();
+  GYL.map.on('move',gylPickUpdate);
+ });
+}
+function gylPickUpdate(){
+ if(GYL.mode!=='pick'||!GYL.map)return;
+ const c=GYL.map.getCenter(),el=document.getElementById('gylSheet');if(!el)return;
+ el.querySelector('[data-gyl-coord]').textContent=c.lat.toFixed(5)+', '+c.lng.toFixed(5);
+}
+function gylFinish(saved){
+ const id=GYL.orderId,cb=GYL.onDone;gylClose();
+ if(saved)notify('Mijoz uyi joylashuvi saqlandi','success');
+ if(cb)cb(id);
+}
+document.addEventListener('submit',e=>{
+ const f=e.target.closest('[data-gyl-search]');if(!f)return;e.preventDefault();
+ const q=f.querySelector('input').value.trim();if(!q||!GYL.map)return;
+ fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=uz&accept-language=uz&q='+encodeURIComponent(q)).then(r=>r.json()).then(a=>{
+  if(a&&a[0]){gylSetMode('pick');GYL.map.setView([Number(a[0].lat),Number(a[0].lon)],17)}else notify('Manzil topilmadi','error')
+ }).catch(()=>notify('Qidiruv ishlamadi. Internetni tekshiring.','error'));
+});
+function gylSetMode(m){
+ const el=document.getElementById('gylSheet');if(!el)return;GYL.mode=m;
+ el.querySelector('[data-gyl-panel=menu]').hidden=m!=='menu';el.querySelector('[data-gyl-panel=pick]').hidden=m!=='pick';
+ el.querySelector('.gyl-center-pin').hidden=m!=='pick';el.querySelector('.gyl-hint').hidden=m!=='pick';
+ el.classList.toggle('is-pick',m==='pick');
+ setTimeout(()=>{try{GYL.map?.invalidateSize()}catch(e){}gylPickUpdate()},60);
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-gyl]');if(!b)return;
+ const el=document.getElementById('gylSheet'),o=orders.find(x=>x.id===GYL.orderId);
+ const act=b.dataset.gyl;e.preventDefault();
+ if(act==='close'){if(GYL.mode==='pick')return gylSetMode('menu');return gylClose()}
+ if(!o)return gylClose();
+ if(act==='me'){if(GYL.fix&&GYL.map)GYL.map.setView([GYL.fix.lat,GYL.fix.lng],17);else gylLocate((v,err)=>{if(v){GYL.fix=v;gylShowFix();GYL.map?.setView([v.lat,v.lng],17)}else if(err==='denied'){try{window.Telegram.WebApp.LocationManager.openSettings()}catch(x){notify('Joylashuvga ruxsat bering','error')}}else notify(err||'Joylashuv aniqlanmadi','error')});return}
+ if(act==='gps'){
+  const save=v=>{if(gylSave(o,v,'gps'))gylFinish(true)};
+  if(GYL.fix)return save(GYL.fix);
+  const a=el?.querySelector('[data-gyl-acc]');if(a)a.textContent='Aniqlanmoqda…';
+  gylLocate((v,err)=>{if(v){GYL.fix=v;save(v)}else if(err==='denied'){try{window.Telegram.WebApp.LocationManager.openSettings()}catch(x){}notify('Joylashuvga ruxsat bering yoki xaritadan tanlang','error')}else notify((err||'Joylashuv aniqlanmadi')+'. Xaritadan tanlashingiz mumkin.','error')});
+  return;
+ }
+ if(act==='pick'){if(!GYL.map){notify('Xarita yuklanmadi. Havola yoki GPS orqali saqlang.','error');return}gylSetMode('pick');return}
+ if(act==='pickSave'){if(!GYL.map)return;const c=GYL.map.getCenter();if(gylSave(o,{lat:c.lat,lng:c.lng,accuracy:null},'map'))gylFinish(true);return}
+ if(act==='link'){const box=el.querySelector('.gyl-linkbox');box.hidden=!box.hidden;if(!box.hidden)box.querySelector('input').focus();return}
+ if(act==='linkSave'){const v=gylParse(el.querySelector('.gyl-linkbox input').value);if(!v)return notify('Havoladan koordinata topilmadi. To‘liq havola yoki «40.9983, 71.6726» ko‘rinishida kiriting. Qisqa maps.app.goo.gl havolalari ishlamaydi.','error');if(gylSave(o,v,'link'))gylFinish(true);return}
+ if(act==='prev'){const p=orders.find(x=>x.id===b.dataset.prev);if(p&&gylValid(p.location)&&gylSave(o,p.location,'previous'))gylFinish(true);return}
+ if(act==='skip'){gylFinish(false);return}
+});
+/* "Gilam olindi" bosilganda — avval joylashuv, keyin buyumlar oynasi */
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-action=openItems]');if(!b)return;
+ const o=orders.find(x=>x.id===b.dataset.id);if(!o||o.stage!=='pickup'||gylValid(o.location))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ gylOpenCapture(o.id,id=>openModal('items',id));
+},true);
+/* Olingan: joylashuv belgisi */
+function gylBadge(o){return gylValid(o.location)?`<span class="gyl-badge is-ok">${ic('pin','small')} Joylashuv olingan</span>`:`<span class="gyl-badge">${ic('pin','small')} Joylashuv olinmagan</span>`}
+function gylInjectReceived(){
+ if(view!=='received')return;
+ document.querySelectorAll('main.page .gyx-received-row').forEach(row=>{
+  if(row.querySelector('.gyl-badge'))return;
+  const o=orders.find(x=>x.id===row.dataset.id);if(!o)return;
+  const copy=row.querySelector('.gyx-compact-text,.gyx-row-copy')||row;copy.insertAdjacentHTML('beforeend',gylBadge(o));
+ });
+}
+/* Yetkazish: "Mijoz uyiga yo'l" qatori */
+function gylDeliveryStrip(o){
+ if(!gylValid(o.location))return `<div class="gyl-strip is-none">${ic('pin','small')}<span>Joylashuv olinmagan — manzil bo‘yicha boriladi</span></div>`;
+ return `<button type="button" class="gyl-strip" data-gyl-nav="${esc(o.id)}"><span class="gyl-strip-ico">${ic('send','small')}</span><span class="gyl-copy"><b>Mijoz uyiga yo‘l</b><small>Gilam olinganda saqlangan${o.location.at?' · '+esc(gylWhen(o.location)):''}</small></span><span class="gyl-strip-go">Ochish ›</span></button>`;
+}
+function gylNavUrls(l){const p=l.lat+','+l.lng;return{yandex:'https://yandex.uz/maps/?rtext=~'+encodeURIComponent(p)+'&rtt=auto',google:'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(p)+'&travelmode=driving',view:'https://www.google.com/maps?q='+encodeURIComponent(p)}}
+function gylOpenUrl(u){try{const tg=window.Telegram?.WebApp;if(tg?.openLink&&tg.initData){tg.openLink(u);return}}catch(e){}window.open(u,'_blank','noopener')}
+function gylOpenNav(id){
+ const o=orders.find(x=>x.id===id);if(!o||!gylValid(o.location))return;
+ gylClose();GYL.orderId=id;GYL.mode='nav';
+ const l=o.location,digits=String(o.phone||'').replace(/\D/g,''),tel=digits.length>=9&&!String(o.phone).includes('*')?(digits.length===9?'+998'+digits:'+'+digits):'';
+ const el=document.createElement('div');el.id='gylSheet';el.className='gyl-shade';
+ el.innerHTML=`<section class="gyl-navsheet" role="dialog" aria-modal="true" aria-label="Mijoz uyiga yo‘l"><div class="gyl-handle"></div>
+  <div class="gyl-title"><strong>${esc(o.address||'Mijoz uyi')}</strong><small>Gilam olinganda saqlangan nuqta${l.by?' · '+esc(l.by):''}${l.at?', '+esc(gylWhen(l)):''}</small></div>
+  <div class="gyl-mini" data-gyl-map><div class="gyl-map-fallback">${ic('map')}<span>${l.lat.toFixed?Number(l.lat).toFixed(5):l.lat}, ${Number(l.lng).toFixed(5)}</span></div><div class="gyl-center-pin">${GYL_PIN}</div></div>
+  <button type="button" class="btn primary full gyl-big" data-gyl-go="yandex">${ic('send','small')} Yandex’da yo‘lni ochish</button>
+  <button type="button" class="btn outline full gyl-big" data-gyl-go="google">${ic('pin','small')} Google Maps’da yo‘lni ochish</button>
+  <div class="gyl-two"><button type="button" class="btn secondary" data-gyl-go="share">Telegramda yuborish</button>${tel?`<a class="btn secondary" href="tel:${esc(tel)}">Mijozga qo‘ng‘iroq</a>`:''}</div>
+ </section>`;
+ document.body.append(el);document.body.classList.add('gyl-open');
+ el.addEventListener('click',e=>{if(e.target===el)gylClose()});
+ gylLeaflet().then(L=>{const box=el.querySelector('[data-gyl-map]');if(!L||!document.body.contains(el))return;box.querySelector('.gyl-map-fallback')?.remove();const h=document.createElement('div');h.className='gyl-leaflet';box.prepend(h);GYL.map=L.map(h,{zoomControl:false,dragging:true,attributionControl:true}).setView([l.lat,l.lng],16);gylTiles(L,GYL.map)});
+}
+document.addEventListener('click',e=>{
+ const n=e.target.closest('[data-gyl-nav]');if(n){e.preventDefault();gylOpenNav(n.dataset.gylNav);return}
+ const g=e.target.closest('[data-gyl-go]');if(!g)return;e.preventDefault();
+ const o=orders.find(x=>x.id===GYL.orderId);if(!o||!gylValid(o.location))return;const u=gylNavUrls(o.location);
+ if(g.dataset.gylGo==='share'){const t=(o.address||'Mijoz manzili')+' — '+u.view;try{const tg=window.Telegram?.WebApp;if(tg?.openTelegramLink&&tg.initData){tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(u.view)+'&text='+encodeURIComponent(o.address||''));return}}catch(x){}navigator.share?navigator.share({text:t}).catch(()=>{}):gylOpenUrl(u.view);return}
+ gylOpenUrl(u[g.dataset.gylGo]);
+});
+const gylOrigRender=render;
+render=function(){gylOrigRender.apply(this,arguments);try{gylInjectReceived()}catch(e){console.warn(e)}};
+(()=>{const st=document.createElement('style');st.id='gyl-style';st.textContent=`
+body.gyl-open{overflow:hidden}
+.gyl-screen{position:fixed;inset:0;z-index:120;background:#eef1f5;font-family:inherit}
+.gyl-map{position:absolute;left:0;right:0;top:0;height:48%;background:#eef1f5;transition:height .2s}
+.gyl-screen.is-pick .gyl-map{height:100%}
+.gyl-leaflet{position:absolute;inset:0}
+.gyl-map-fallback{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;color:var(--muted);font-size:.85rem;text-align:center;padding:20px}
+.gyl-center-pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);z-index:500;pointer-events:none}
+.gyl-hint{position:absolute;left:50%;top:calc(50% - 96px);transform:translateX(-50%);z-index:500;background:var(--ink);color:#fff;font-size:.8rem;font-weight:600;padding:7px 11px;border-radius:10px;white-space:nowrap;pointer-events:none}
+.gyl-top{position:absolute;left:14px;right:14px;top:calc(14px + env(safe-area-inset-top));display:flex;gap:8px;z-index:600}
+.gyl-fab{width:44px;height:44px;border:0;border-radius:14px;background:#fff;color:var(--ink);box-shadow:0 4px 14px rgba(24,43,69,.14);display:grid;place-items:center;flex:none;cursor:pointer}
+.gyl-top .gyl-fab .ic{transform:rotate(180deg)}
+.gyl-search{flex:1;height:44px;border-radius:14px;background:#fff;box-shadow:0 4px 14px rgba(24,43,69,.14);display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--muted)}
+.gyl-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:.95rem;color:var(--ink)}
+.gyl-me{position:absolute;right:14px;top:calc(48% - 58px);z-index:600}
+.gyl-screen.is-pick .gyl-me{top:auto;bottom:190px}
+.gyl-panel{position:absolute;left:0;right:0;bottom:0;top:calc(48% - 22px);background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -8px 30px rgba(24,43,69,.12);padding:8px 16px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;overflow:auto;z-index:600}
+.gyl-panel.gyl-pick{top:auto;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));border-radius:20px;padding:16px;gap:12px;box-shadow:0 10px 30px rgba(24,43,69,.16)}
+.gyl-handle{width:40px;height:5px;border-radius:99px;background:#d9dfe8;margin:0 auto 10px;flex:none}
+.gyl-title{display:grid;gap:3px;margin:0 4px 6px}.gyl-title strong{font-size:1.12rem;font-weight:800}.gyl-title small{color:var(--muted);font-size:.8rem}
+.gyl-row{display:flex;align-items:center;gap:13px;width:100%;padding:10px 4px;border:0;background:transparent;text-align:left;font:inherit;color:var(--ink);cursor:pointer;border-radius:12px}
+.gyl-row:active{background:#f4f6fa}
+.gyl-ico{width:44px;height:44px;border-radius:99px;background:#f2f5fa;color:var(--muted);display:grid;place-items:center;flex:none}
+.gyl-ico.is-red{background:#fdeeee;color:#e5484d}
+.gyl-row.is-blue .gyl-ico{background:var(--blue-lt);color:var(--blue)}.gyl-row.is-blue b{color:var(--blue)}
+.gyl-row.is-green .gyl-ico{background:var(--green-bg);color:var(--green)}.gyl-row.is-green b{color:var(--green)}
+.gyl-copy{display:grid;gap:3px;min-width:0}.gyl-copy b{font-size:.95rem;font-weight:700}.gyl-copy small{font-size:.8rem;color:var(--muted)}
+.gyl-sep{height:1px;background:var(--line);margin:6px 4px}
+.gyl-label{font-size:.72rem;font-weight:700;color:var(--muted);letter-spacing:.04em;margin:6px 4px 0}
+.gyl-linkbox{display:flex;gap:8px;margin:0 4px 6px}.gyl-linkbox input{flex:1;min-width:0;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit}
+.gyl-skip{margin-top:auto;min-height:44px;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:600;cursor:pointer}
+.gyl-pick-row{display:flex;gap:12px;align-items:center}
+.gyl-note{display:block;text-align:center;color:var(--muted);font-size:.78rem;margin-top:-4px}
+.gyl-badge-row{display:flex;margin:2px 0 8px}
+.gyx-compact-text .gyl-badge,.gyx-row-copy .gyl-badge{margin-top:6px;width:fit-content;align-self:flex-start;padding:4px 9px;font-size:.74rem}
+.gyl-screen [hidden],.gyl-shade [hidden]{display:none!important}
+.gyl-badge{display:inline-flex;align-items:center;gap:5px;border-radius:9px;padding:6px 10px;font-size:.78rem;font-weight:600;background:#f2f5fa;color:#8a94a6}
+.gyl-badge.is-ok{background:var(--green-bg);color:var(--green);font-weight:700}
+.gyl-strip{display:flex;align-items:center;gap:10px;width:100%;margin:2px 0 10px;padding:9px 11px;border:0;border-radius:12px;background:var(--blue-lt);color:var(--blue);text-align:left;font:inherit;cursor:pointer}
+.gyl-strip .gyl-copy small{color:var(--muted)}
+.gyl-strip-ico{width:30px;height:30px;border-radius:9px;background:#fff;display:grid;place-items:center;flex:none}
+.gyl-strip-go{margin-left:auto;font-size:.85rem;font-weight:800;flex:none}
+.gyl-strip.is-none{background:#f2f5fa;color:var(--muted);font-size:.8rem;cursor:default}
+.gyl-shade{position:fixed;inset:0;z-index:120;background:rgba(5,18,38,.5);display:flex;align-items:flex-end}
+.gyl-navsheet{width:100%;background:#fff;border-radius:22px 22px 0 0;padding:8px 16px calc(18px + env(safe-area-inset-bottom));display:grid;gap:10px}
+.gyl-mini{position:relative;height:170px;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#eef1f5}
+.gyl-big{min-height:50px;justify-content:center}
+.gyl-two{display:flex;gap:8px}.gyl-two>*{flex:1;justify-content:center;min-height:44px}
+.gyl-screen .leaflet-control-attribution{font-size:9px}
+`;document.head.append(st)})();
 
 })();
 </script>
