@@ -728,8 +728,10 @@ function showBackups(card){
 var HOME_KEY='gy_home_offer_v1';
 function homeSupported(){try{return !!(tg&&inTelegram&&tg.addToHomeScreen&&tg.isVersionAtLeast&&tg.isVersionAtLeast('8.0'))}catch(e){return false}}
 function addHome(){try{tg.addToHomeScreen()}catch(e){}}
+var homeTries=0;
+function homeBlocked(){return !!document.querySelector('.gysync-shade,.sheet-overlay,#gySubOverlay,.modal-backdrop,[role=dialog][aria-modal=true]')}
 function showHomeOffer(){
-  if(document.querySelector('.gysync-shade'))return;
+  if(homeBlocked()){if(++homeTries<12)setTimeout(showHomeOffer,5000);return}
   var shade=document.createElement('div');shade.className='gysync-shade is-sheet';
   shade.innerHTML='<div class="gysync-card" role="dialog" aria-modal="true" aria-label="Ilovani ekranga qo‘shish"><div class="gysync-home"><img src="apple-touch-icon.png" alt=""><div><h2>Telefon ekraniga qo‘shing</h2><p>Ilova boshqa dasturlar kabi alohida belgi bo‘lib turadi — botga kirmasdan bir bosishda ochiladi.</p></div></div><button type="button" class="gysync-btn" data-home-add>Ekranga qo‘shish</button><button type="button" class="gysync-btn ghost" data-home-later>Keyinroq</button></div>';
   document.body.appendChild(shade);
@@ -745,13 +747,13 @@ function checkHome(cb){
   try{tg.checkHomeScreenStatus(function(st){homeStatus=st||'unknown';if(st==='added')nSet(HOME_KEY,'1');if(cb)cb(homeStatus);try{window.__gyHomeRefresh&&window.__gyHomeRefresh()}catch(e){}})}catch(e){homeStatus='unknown';if(cb)cb(homeStatus)}
 }
 function maybeOfferHome(){
-  checkHome(function(st){if(nGet(HOME_KEY))return;if(st==='missed'||st==='unknown')showHomeOffer()});
+  checkHome(function(st){try{console.info('[gy] home screen:',st,tg&&tg.platform,tg&&tg.version)}catch(e){}if(nGet(HOME_KEY))return;if(st==='missed'||st==='unknown')showHomeOffer()});
 }
 try{if(tg&&tg.onEvent)tg.onEvent('homeScreenAdded',function(){homeStatus='added';nSet(HOME_KEY,'1');document.querySelectorAll('[data-gy-home-banner]').forEach(function(x){x.remove()})})}catch(e){}
 var HOME_BANNER_KEY='gy_home_banner_hide_v1';
 window.__gyHome={
   status:function(){return homeStatus},
-  showBanner:function(){var h=Number(nGet(HOME_BANNER_KEY)||0);return !!nGet(HOME_KEY)&&!document.querySelector('.gysync-shade')&&(homeStatus==='missed'||homeStatus==='unknown'||homeStatus==='old')&&!(h&&h>Date.now())},
+  showBanner:function(){var h=Number(nGet(HOME_BANNER_KEY)||0);return !document.querySelector('.gysync-shade')&&(homeStatus==='missed'||homeStatus==='unknown'||homeStatus==='old')&&!(h&&h>Date.now())},
   hide:function(){nSet(HOME_BANNER_KEY,String(Date.now()+5*864e5))},
   add:function(){if(homeStatus==='old'){alert('Telefon ekraniga belgi qo‘yish uchun Telegramni yangilang (Play Market / App Store), so‘ng ilovani qayta oching.');return}addHome()}
 };
@@ -6043,7 +6045,7 @@ let gyDeliveryDayTab='unknown',gyDeliveryMyTab='active',gyDeliveryScreen='list',
 const GY_DELIVERY_IDENTITY_KEY='gy_delivery_profile_identity_v1';
 let gyDeliveryIdentity=localStorage.getItem(GY_DELIVERY_IDENTITY_KEY);
 if(!gyDeliveryIdentity){gyDeliveryIdentity='driver-'+uuid();try{localStorage.setItem(GY_DELIVERY_IDENTITY_KEY,gyDeliveryIdentity);}catch(e){}}
-function gyDeliveryCurrentDriver(){return {...gyxCurrentDriver(),id:gyDeliveryIdentity};}
+function gyDeliveryCurrentDriver(){const d=gyxCurrentDriver();return String(d.id).startsWith('tg:')?d:{...d,id:gyDeliveryIdentity};}
 function gyDeliveryTomorrow(){return uzDate(new Date(Date.parse(dateKey()+'T12:00:00+05:00')+86400000));}
 function gyDeliveryDate(o){return typeof o.deliveryDate==='string'&&validDate(o.deliveryDate)?o.deliveryDate:'';}
 function gyDeliveryBucket(o){const d=gyDeliveryDate(o);return d===dateKey()?'today':d===gyDeliveryTomorrow()?'tomorrow':'other';}
@@ -6054,7 +6056,7 @@ function gyDeliveryOwner(o){
  const older=gyxDeliveryDriverList(o);
  return older.length?older[0]:null;
 }
-function gyDeliveryMine(o){const owner=gyDeliveryOwner(o),d=gyDeliveryCurrentDriver(),old=gyxCurrentDriver();return !!owner&&(owner.id===d.id||owner.id===old.id||(owner.name===old.name&&owner.id==='legacy'));}
+function gyDeliveryMine(o){const owner=gyDeliveryOwner(o),d=gyDeliveryCurrentDriver(),old=gyxCurrentDriver();return !!owner&&(owner.id===d.id||owner.id===old.id||owner.id===old.legacyId||owner.id===gyDeliveryIdentity||(owner.name===old.name&&owner.id==='legacy'));}
 function gyDeliveryOwnerCopy(o){const owner=gyDeliveryOwner(o);return owner?.name||'Haydovchi belgilanmagan';}
 function gyDeliveryPlanInfo(o){return `<div class="gy-delivery-date-info"><span>${ic('calendar','small')} ${esc(gyDeliveryDateLabel(o))}${gyDeliveryDate(o)?' · '+esc(gyDeliveryDate(o)):''}</span><button type="button" data-action="gyDeliveryPlan" data-id="${esc(o.id)}" aria-label="Yetkazish kunini belgilash">Kunni belgilash</button></div>`;}
 function gyDeliveryPlanSave(o,date){
@@ -6071,10 +6073,10 @@ function gyDeliveryClaim(o){
  if(owner)return notify('Buyurtma '+gyDeliveryOwnerCopy(o)+'ga biriktirilgan','error');
  const d=gyDeliveryCurrentDriver(),previous={owner:o.deliveryOwner,at:o.deliveryClaimedAt,reactions:o.deliveryReactions};
  o.deliveryOwner={id:d.id,name:d.name,avatar:d.avatar||null};
- o.deliveryClaimedAt=new Date().toISOString();o.deliveryReactions=[{...d}];
+ o.deliveryClaimedAt=new Date().toISOString();o.deliveryReactions=[{id:d.id,name:d.name,avatar:d.avatar||null}];
  if(!persist()){o.deliveryOwner=previous.owner;o.deliveryClaimedAt=previous.at;o.deliveryReactions=previous.reactions;return}
  registerEvent('delivery_claimed',o,{driver:d.name});
- gyDeliveryMyTab='active';go('profile');notify('Buyurtma profilingizga biriktirildi','success');
+ render();notify('Buyurtma sizga biriktirildi','success');
 }
 function gyDeliveryUnclaim(o){
  if(!o||o.stage!=='delivery'||!gyDeliveryMine(o))return notify('Bu buyurtma sizga tegishli emas','error');
@@ -6103,14 +6105,16 @@ function gyDeliveryProfilePanel(){
 // Yetkazish kartasining ochiladigan tafsilotlari Tayyor bo‘limidagi
 // Buyurtma tafsilotlari bilan aynan bir xil kontent generatoridan foydalanadi.
 function gyDeliveryPickupCard(o,inProfile=false){
-
- const actions=inProfile
+ const owner=gyDeliveryOwner(o),mine=!!owner&&gyDeliveryMine(o);
+ if(!inProfile&&mine)inProfile=true;
+ const actions=(!inProfile&&owner)?`${gyxPickupCall(o)}${btn('gyDeliveryPlan','Rejalash','calendar','outline',`data-id="${esc(o.id)}"`)}`:inProfile
    ?`${gyxPickupCall(o)}${btn('gyDeliveryUnclaim','Qaytarish','arrow','outline',`data-id="${esc(o.id)}"`)}${btn('openPayment','Yetkazildi','check','primary',`data-id="${esc(o.id)}"`)}`
    :`${gyxPickupCall(o)}${btn('deliveryThumb','Olib boraman','check','outline',`data-id="${esc(o.id)}"`)}${btn('gyDeliveryPlan','Rejalash','calendar','outline',`data-id="${esc(o.id)}"`)}`;
  return `<article class="gyx-order gy-delivery-card gy-iconless ${inProfile?'gy-delivery-own':''}">
   <div class="gyx-order-head"><div class="gyx-main"><div class="gyx-contact-block"><div class="gyx-address">${esc(o.address)}</div><div class="gyx-phone">${gyxPhone(o)}</div></div></div>
    <div class="gyx-side"><button type="button" class="gy-delivery-detail-trigger" data-action="openOrderDetails" data-id="${esc(o.id)}" aria-label="Buyurtma tafsilotlari" aria-haspopup="dialog">${ic('list','small')}</button></div>
   </div>
+  ${owner?gyxDriverVisual({...o,deliveryReactions:gyxDeliveryDriverList(o).length?o.deliveryReactions:[owner]},'delivery'):''}
   <div class="gyx-order-actions gy-delivery-actions">${actions}</div>
  </article>`;
 }
@@ -6351,8 +6355,8 @@ function stagePage(stage){
     }
     return `<section class="gy-delivery-swipe-surface gy-delivery-list-page" data-gy-delivery-page="list" aria-label="Yetkazish asosiy sahifasi">
       ${titleBlock(name,intro)}${searchBox('search','Manzil yoki telefon',search,true)}
-      <div class="gy-delivery-page-count"><strong>Barcha buyurtmalar</strong><span>${unassigned.length} ta</span></div>
-      ${unassigned.length?`<div class="gyx-list">${unassigned.map(o=>gyDeliveryPickupCard(o)).join('')}</div>`:gyEmptyState({icon:'truck',title:'Yetkaziladigan buyurtma topilmadi',description:'Yangi buyurtma qo‘shilganda shu yerda ko‘rinadi.'})}
+      <div class="gy-delivery-page-count"><strong>Barcha buyurtmalar</strong><span>${arr.length} ta</span></div>
+      ${arr.length?`<div class="gyx-list">${arr.slice().sort((a,b)=>(gyDeliveryDate(a)||'9999-12-31').localeCompare(gyDeliveryDate(b)||'9999-12-31')).map(o=>gyDeliveryPickupCard(o)).join('')}</div>`:gyEmptyState({icon:'truck',title:'Yetkaziladigan buyurtma topilmadi',description:'Yangi buyurtma qo‘shilganda shu yerda ko‘rinadi.'})}
     </section>`;
   }
   const filteredDebts=filtered('debt').filter(o=>gyDebtSearchMatch(o,search));
@@ -6558,7 +6562,7 @@ function gyxDriverList(o){
 }
 function gyxDriverAvatar(d){
  const name=String(d.name||'Haydovchi'), initials=name.trim().split(/\s+/).slice(0,2).map(x=>x.slice(0,1)).join('').toLocaleUpperCase('uz-UZ');
- const avatar=typeof d.avatar==='string'&&/^data:image\/(?:jpeg|png|webp);base64,/.test(d.avatar)&&d.avatar.length<500000?`<img src="${d.avatar}" alt="">`:'';
+ const avatar=typeof d.avatar==='string'&&(/^data:image\/(?:jpeg|png|webp);base64,/.test(d.avatar)&&d.avatar.length<500000||/^https:\/\/(?:t\.me|[a-z0-9.-]+\.(?:telegram\.org|telesco\.pe|cdn-telegram\.org))\/[^\s"'<>`]+$/i.test(d.avatar))?`<img src="${esc(d.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:'';
  return gyRoleAvatarWrap(`<span class="gyx-driver-avatar" title="${esc(name)}" aria-label="${esc(name)}">${esc(initials||'H')}${avatar}<span class="gyx-driver-check" aria-hidden="true">✓</span></span>`,'Haydovchi');
 }
 function gyxDeliveryDriverList(o){
@@ -6583,18 +6587,20 @@ function gyxDriverVisual(o,mode='pickup'){
  return `<div class="gyx-telegram"><span class="gyx-telegram-count">👍 ${people.length}</span><span class="gyx-telegram-users">${stack}<span class="gyx-telegram-name">${esc(people.map(d=>d.name).join(', '))}</span></span></div>`;
 }
 function gyxCurrentDriver(){
- const name=String(profileData?.name||'').trim();
- return {id:'profile:'+name.toLocaleLowerCase('uz-UZ'),name:name&&name!=='Demo xodim'?name:'Haydovchi',avatar:profileData?.avatar||null};
+ const name=String(profileData?.name||'').trim(),legacyId='profile:'+name.toLocaleLowerCase('uz-UZ');
+ const me=typeof gyMe==='function'?gyMe():null;
+ if(me&&me.id)return {id:'tg:'+me.id,legacyId,name:me.name,avatar:me.avatar||profileData?.avatar||null};
+ return {id:legacyId,legacyId,name:name&&name!=='Demo xodim'?name:'Haydovchi',avatar:profileData?.avatar||null};
 }
-function gyxCurrentReacted(o){const d=gyxCurrentDriver();return gyxDriverList(o).some(r=>r.id===d.id||(r.id==='legacy'&&r.name===d.name));}
+function gyxCurrentReacted(o){const d=gyxCurrentDriver();return gyxDriverList(o).some(r=>r.id===d.id||r.id===d.legacyId||(r.id==='legacy'&&r.name===d.name));}
 function gyxDeliveryCurrentReacted(o){
- const d=gyxCurrentDriver();return gyxDeliveryDriverList(o).some(r=>r.id===d.id||(r.id==='legacy'&&r.name===d.name));
+ const d=gyxCurrentDriver();return gyxDeliveryDriverList(o).some(r=>r.id===d.id||r.id===d.legacyId||(r.id==='legacy'&&r.name===d.name));
 }
 function gyxToggleDeliveryDriver(o){gyDeliveryClaim(o);}
 
 function gyxToggleDriver(o){
- const d=gyxCurrentDriver(),all=gyxDriverList(o).map(x=>({...x})),i=all.findIndex(x=>x.id===d.id||(x.id==='legacy'&&x.name===d.name));
- if(i>=0)all.splice(i,1);else all.push(d);
+ const d=gyxCurrentDriver(),all=gyxDriverList(o).map(x=>({...x})),i=all.findIndex(x=>x.id===d.id||x.id===d.legacyId||(x.id==='legacy'&&x.name===d.name));
+ if(i>=0)all.splice(i,1);else all.push({id:d.id,name:d.name,avatar:d.avatar||null});
  const before=o.driverReactions,old=o.driver;
  o.driverReactions=all;o.driver=all[0]?.name||'';
  if(!persist()){o.driverReactions=before;o.driver=old;return}
@@ -9808,7 +9814,7 @@ function gyInvInject(){
    main.prepend(card);
   }
  }
- if(view==='dashboard'&&window.__gyHome?.showBanner()){
+ if((view==='dashboard'||view==='profile')&&window.__gyHome?.showBanner()){
   const old=window.__gyHome.status()==='old';
   const el=document.createElement('div');el.className='gyhome-banner';el.dataset.gyHomeBanner='1';
   el.innerHTML=`<img src="apple-touch-icon.png" alt=""><div class="gyinv-copy"><strong>Telefon ekraniga qo‘shing</strong><small>${old?'Buning uchun Telegramni yangilang.':'Botga kirmasdan, belgini bosib ochasiz.'}</small></div><button type="button" class="btn primary" data-gy-home="add">Qo‘shish</button><button type="button" class="gyhome-x" data-gy-home="hide" aria-label="Yopish">${ic('close','small')}</button>`;
@@ -9834,6 +9840,17 @@ document.addEventListener('click',e=>{
 `;document.head.append(st)})();
 /* Eski "Taklif havolasi → Nusxalash": rahbar hali ulanmagan bo‘lsa, so‘rovsiz bir martalik rahbar havolasini ochadi */
 document.addEventListener('click',e=>{const b=e.target.closest('[data-gysaas=copyInvite]');if(!b||gySaasContext.mode!=='super')return;const c=gySaasCompany(b.dataset.id||gySaasSelected);if(c&&c.id!=='main'&&!c.leaderTelegramId){e.preventDefault();e.stopImmediatePropagation();window.__gyInviteOpen?.({kind:'leader',companyId:c.id})}},true);
+/* Joriy foydalanuvchi: Telegram orqali aniqlangan xodim/rahbar ismi va avatari */
+function gyMe(){
+ const u=window.Telegram?.WebApp?.initDataUnsafe?.user;if(!u||!u.id)return null;
+ const id=String(u.id),tgName=[u.first_name,u.last_name].filter(Boolean).join(' ').trim();
+ const row=(Array.isArray(gyStaffRows)?gyStaffRows:[]).find(m=>m&&String(m.telegramId||'')===id);
+ let name=String(row?.name||'').trim();
+ if(!name&&gySaasContext.mode==='owner'){const c=gySaasCompany(gySaasContext.companyId);name=String(c?.leader||'').trim()}
+ if(!name||name==='Rahbar'||name==='Xodim'||name==='Haydovchi')name=tgName||name||'Xodim';
+ const pic=[row?.telegramPhotoUrl,u.photo_url].find(x=>typeof x==='string'&&/^https:\/\//.test(x))||'';
+ return {id,name,avatar:pic};
+}
 
 })();
 </script>
