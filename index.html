@@ -7297,7 +7297,7 @@ async function gyStaffCompressAvatar(file){
 }
 
 function gyStaffInit(){
- if(gySaasContext.companyId!=='main'){const c=gySaasCompany(gySaasContext.companyId);try{const a=JSON.parse(localStorage.getItem(GY_STAFF_LOCAL_KEY));if(Array.isArray(a))return a}catch(e){}return [{id:'tenant-leader',name:c?.leader||'Rahbar',telegramId:c?.leaderTelegramId||'',role:'admin',sections:[...(c?.features||gyStaffStages.map(x=>x[0]))],rights:['view','create','edit','delete'],active:true,demo:true}]}
+ if(gySaasContext.companyId!=='main'){const c=gySaasCompany(gySaasContext.companyId);try{const a=JSON.parse(localStorage.getItem(GY_STAFF_LOCAL_KEY));if(Array.isArray(a))return a}catch(e){}return [{id:'tenant-leader',name:c?.leader||'Rahbar',telegramId:c?.leaderTelegramId||'',role:'admin',sections:[...(c?.features||gyStaffStages.map(x=>x[0]))],rights:['view','create','edit','delete'],active:true,demo:false}]}
 
   try{const a=JSON.parse(localStorage.getItem(GY_STAFF_LOCAL_KEY));if(Array.isArray(a))return a.filter(x=>x&&typeof x==='object'&&!(x.demo===true&&/^sample-/.test(String(x.id)))).slice(0,150)}catch(e){}
   return [];
@@ -7520,7 +7520,7 @@ function gyWorkProfileMarkup(person,companyId=gySaasContext.companyId,embedded=f
 function gyWorkCurrentProfile(){const who=gyWorkActor();return who?gyWorkProfileMarkup(who,gySaasContext.companyId,true):`<section class="gy-work-card"><h3 class="gy-work-title">Ish faoliyatim</h3><p class="gy-work-note">Bu profil Telegram ID orqali xodimga biriktirilmagan. Ishlar noto‘g‘ri hisoblanmasligi uchun hozircha statistika ko‘rsatilmaydi.</p></section>`}
 
 function gyStaffBlank(){return {id:'gy-staff-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),name:'',telegramId:'',telegramName:'',telegramUsername:'',telegramPhotoUrl:'',customAvatar:'',role:'driver',sections:[...gyStaffRoles.driver.sections],rights:['view','edit'],active:true,demo:false}}
-function gyStaffCard(row){const role=gyStaffRoles[row.role]?.label||'Xodim';const n=(row.sections||[]).length;return `<button type="button" class="gym-person" data-gy-staff="detail" data-id="${esc(row.id)}">${gyStaffAvatar(row)}<span class="gym-copy"><strong>${esc(row.name||row.telegramName||'Xodim')}</strong><small>${esc(role)} · ${n===12?'Barcha bo‘limlar':n+' ta bo‘lim'}${row.telegramId?' · Telegram biriktirilgan':''}</small></span><span class="gym-tag ${row.active?'live':''}">${row.demo?'Namuna':row.active?'Faol':'Nofaol'}</span>${ic('arrow')}</button>`}
+function gyStaffCard(row){const role=gyStaffRoles[row.role]?.label||'Xodim';const n=(row.sections||[]).length;return `<button type="button" class="gym-person" data-gy-staff="detail" data-id="${esc(row.id)}">${gyStaffAvatar(row)}<span class="gym-copy"><strong>${esc(row.name||row.telegramName||'Xodim')}</strong><small>${esc(role)} · ${n===12?'Barcha bo‘limlar':n+' ta bo‘lim'}${row.telegramId?' · Telegram biriktirilgan':''}</small></span><span class="gym-tag ${row.active?'live':''}">${row.id==='tenant-leader'?'Rahbar':row.demo?'Namuna':row.active?'Faol':'Nofaol'}</span>${ic('arrow')}</button>`}
 function gyStaffPreviewMarkup(){
  const tg=gyStaffTelegramUnsafeId();const id=gyStaffPreviewId||tg;
  const match=gyStaffRows.find(x=>String(x.telegramId)===String(id)&&id);const allowed=match&&match.active;
@@ -7565,7 +7565,7 @@ function gyStaffListPage(){
  if(gyStaffEdit)return gyStaffEditPage();
  const live=gyStaffRows.filter(x=>x.active).length;
  return `<div class="gym-wrap"><div class="gym-toolbar"><button type="button" class="gym-back" data-gy-staff="permissions">${ic('arrow')} Ruxsatlarga qaytish</button><button type="button" class="gym-add" aria-label="Xodim qo‘shish" data-gy-staff="add">${ic('plus')} Xodim qo‘shish</button></div><section class="gym-surface"><div class="gym-head"><div><h2>Xodimlar</h2><p class="gym-muted" style="margin:3px 0 0">${gyStaffRows.length} ta xodim · ${live} ta faol</p></div></div>
- <div class="gym-note">${gyStaffRows.some(x=>x.demo)?'<strong>Namunaviy xodimlar:</strong> Rahbar, Azizbek, Sardor va Javlon haqiqiy xodim sifatida tasdiqlanmagan. Telegram ID biriktirib, saqlasangiz namuna holati o‘chadi.':''} Server ulanmaguncha ruxsatlar faqat ko‘rinish namunasi, haqiqiy himoya emas.</div>
+ <div class="gym-note">Xodim qo‘shib, Telegram ID sini kiriting yoki unga ⚙ → Ishxona bo‘limidagi taklif havolasini yuboring. Xodim dasturga o‘z Telegrami orqali kiradi.</div>
  <div class="gym-list">${gyStaffRows.length?gyStaffRows.map(gyStaffCard).join(''):`<div class="gym-empty">${ic('user')}<p>Xodim yo‘q</p></div>`}</div></section></div>`;
 }
 
@@ -7610,6 +7610,7 @@ function gyStaffReadForm(){if(!gyStaffEdit)return null;return {...gyStaffEdit,na
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-gy-staff]');if(!b||(view!=='staffManager'&&!(view==='settings'&&b.dataset.gyStaffDirect==='1')))return;
  e.preventDefault();e.stopImmediatePropagation();const act=b.dataset.gyStaff;
+ if(act==='openList'){if(!gySaasIsAllowed('staffManager'))return;gyNewStaffPanel='';gyStaffDetailId='';gyStaffEdit=null;gyStaffMode='list';go('staffManager');return}
  if(act==='list'){gyStaffMode='list';gyStaffEdit=null;render();return}
  if(act==='detail'){gyStaffDetailId=b.dataset.id;gyStaffEdit=null;gyStaffMode='detail';gyHrDay='';gyHrRatesOpen=false;const p=gyStaffRows.find(x=>x.id===gyStaffDetailId);gyHrOffset=p?gyHrPeriodForToday(gyHrStaff(p).anchor):0;render();return}
  if(act==='permissionsFor'){gyStaffSelectedId=b.dataset.id;gyStaffMode='permissions';gyStaffEdit=null;render();return}
@@ -7698,7 +7699,7 @@ const gySettingsPages={
 };
 function gyModeLabel(){return gyDisplayMode==='worker'?'Xodim':(gyModeOptions[gyDisplayMode]||gyModeOptions.pro).title;}
 function gySettingsRow(key,title,subtitle,icon){
-  if(key==='staff')return ''; // Xodim qo‘shish sozlamalarda ko‘rsatilmaydi
+  if(key==='staff'){if(gySaasContext.mode!=='owner')return '';const n=gyStaffRows.filter(x=>x&&x.id!=='tenant-leader'&&!x.demo).length;return `<button type="button" class="compact-setting-row" data-gy-staff="openList" data-gy-staff-direct="1" aria-label="Xodimlar: ${n} ta"><span class="glyph">${ic('user')}</span><span class="copy"><strong>Xodimlar</strong><small>${n} ta xodim · qo‘shish va ruxsatlar</small></span><span class="tail">${ic('arrow')}</span></button>`}
   if(key==='gyAdminPanel')return ''; // Super Admin endi Bosh sahifada, Ichki chat yonida
   if(key==='appMode')return `<button type="button" class="compact-setting-row" data-action="openGySettings" data-setting="appMode" aria-label="Dastur rejimi: ${gyModeLabel()}"><span class="glyph">${ic('layers')}</span><span class="copy"><strong>Dastur rejimi</strong><small>${gyModeLabel()}</small></span><span class="tail">${ic('arrow')}</span></button>`;
   if(key==='theme')return `<div class="compact-setting-row gy-direct-toggle-row"><span class="glyph">${ic('sun')}</span><span class="copy"><strong>Tungi rejim</strong><small>${theme==='dark'?'Dark':'Light'} · Yangi ochilishda Light</small></span><button type="button" class="ux-settings-switch gy-direct-switch ${theme==='dark'?'on':''}" role="switch" aria-checked="${theme==='dark'}" aria-label="Tungi rejim" data-action="gyQuickThemeSwitch"><i></i></button></div>`;
