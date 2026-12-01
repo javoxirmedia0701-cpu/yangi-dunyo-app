@@ -6114,7 +6114,6 @@ function gyDeliveryPickupCard(o,inProfile=false){
   <div class="gyx-order-head"><div class="gyx-main"><div class="gyx-contact-block"><div class="gyx-address">${esc(o.address)}</div><div class="gyx-phone">${gyxPhone(o)}</div></div></div>
    <div class="gyx-side"><button type="button" class="gy-delivery-detail-trigger" data-action="openOrderDetails" data-id="${esc(o.id)}" aria-label="Buyurtma tafsilotlari" aria-haspopup="dialog">${ic('list','small')}</button></div>
   </div>
-  ${typeof gylDeliveryStrip==='function'?gylDeliveryStrip(o):''}
   ${owner?gyxDriverVisual({...o,deliveryReactions:gyxDeliveryDriverList(o).length?o.deliveryReactions:[owner]},'delivery'):''}
   <div class="gyx-order-actions gy-delivery-actions">${actions}</div>
  </article>`;
@@ -8449,7 +8448,7 @@ case 'orderDetails':{
   // Ombor, Yetkazish va Qarzdorda batafsil ma’lumotlar alohida oynada.
   // Qarzdor uchun bosqichni o‘zgartiruvchi tugma bo‘lmaydi; buyum tarixi saqlanadi.
   if(o?.stage==='warehouse'||o?.stage==='delivery'||o?.stage==='debt'){
-    html=sheet('Buyurtma tafsilotlari',o.address,`<div class="gyx-modal-details gy-delivery-sheet-details">${gyReadyOrganizedDetails(o)}${o.stage==='delivery'||o.stage==='debt'?gyDeliveryMetaMarkup(o):''}${o.stage==='debt'?gyItemHistoryMarkup(o,false):''}${gyOrderTraceMarkup(o)}</div>`,'');
+    html=sheet('Buyurtma tafsilotlari',o.address,`<div class="gyx-modal-details gy-delivery-sheet-details">${o.stage==='delivery'&&typeof gylDetailsBlock==='function'?gylDetailsBlock(o):''}${gyReadyOrganizedDetails(o)}${o.stage==='delivery'||o.stage==='debt'?gyDeliveryMetaMarkup(o):''}${o.stage==='debt'?gyItemHistoryMarkup(o,false):''}${gyOrderTraceMarkup(o)}</div>`,'');
     break;
   }
   const canEdit=o.stage==='received',canPack=o.stage==='ready';
@@ -10024,7 +10023,15 @@ function gylInjectReceived(){
   const copy=row.querySelector('.gyx-compact-text,.gyx-row-copy')||row;copy.insertAdjacentHTML('beforeend',gylBadge(o));
  });
 }
-/* Yetkazish: "Mijoz uyiga yo'l" qatori */
+/* Yetkazish → Buyurtma tafsilotlari: birinchi bo'lim — Olingandagi kabi xarita + navigator */
+function gylDetailsBlock(o){
+ const ok=gylValid(o.location),l=o.location||{};
+ return `<div class="gy-ready-detail gyl-det"><section class="gy-rd-section"><div class="gy-rd-head"><span>Mijoz uyiga yo‘l</span>${ok&&l.at?`<span class="gy-rd-sub">${esc(gylWhen(l))}</span>`:''}</div>
+  ${gyPickupMapPreview(o,true)}
+  ${ok?`<div class="gyl-det-meta">Gilam olinganda saqlangan${l.by?' · '+esc(l.by):''}</div><div class="gyl-det-btns"><button type="button" class="btn primary" data-gyl-go="yandex" data-id="${esc(o.id)}">${ic('send','small')} Yandex’da yo‘l</button><button type="button" class="btn outline" data-gyl-go="google" data-id="${esc(o.id)}">${ic('pin','small')} Google Maps</button></div>`:`<div class="gyl-det-meta">Manzil bo‘yicha boriladi</div>`}
+ </section></div>`;
+}
+/* Yetkazish: "Mijoz uyiga yo'l" qatori (endi kartada ishlatilmaydi) */
 function gylDeliveryStrip(o){
  if(!gylValid(o.location))return `<div class="gyl-strip is-none">${ic('pin','small')}<span>Joylashuv olinmagan — manzil bo‘yicha boriladi</span></div>`;
  return `<button type="button" class="gyl-strip" data-gyl-nav="${esc(o.id)}"><span class="gyl-strip-ico">${ic('send','small')}</span><span class="gyl-copy"><b>Mijoz uyiga yo‘l</b><small>Gilam olinganda saqlangan${o.location.at?' · '+esc(gylWhen(o.location)):''}</small></span><span class="gyl-strip-go">Ochish ›</span></button>`;
@@ -10050,7 +10057,7 @@ function gylOpenNav(id){
 document.addEventListener('click',e=>{
  const n=e.target.closest('[data-gyl-nav]');if(n){e.preventDefault();gylOpenNav(n.dataset.gylNav);return}
  const g=e.target.closest('[data-gyl-go]');if(!g)return;e.preventDefault();
- const o=orders.find(x=>x.id===GYL.orderId);if(!o||!gylValid(o.location))return;const u=gylNavUrls(o.location);
+ const o=orders.find(x=>x.id===(g.dataset.id||GYL.orderId));if(!o||!gylValid(o.location))return;const u=gylNavUrls(o.location);
  if(g.dataset.gylGo==='share'){const t=(o.address||'Mijoz manzili')+' — '+u.view;try{const tg=window.Telegram?.WebApp;if(tg?.openTelegramLink&&tg.initData){tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(u.view)+'&text='+encodeURIComponent(o.address||''));return}}catch(x){}navigator.share?navigator.share({text:t}).catch(()=>{}):gylOpenUrl(u.view);return}
  gylOpenUrl(u[g.dataset.gylGo]);
 });
@@ -10099,6 +10106,11 @@ body.gyl-open{overflow:hidden}
 .gyl-strip-ico{width:30px;height:30px;border-radius:9px;background:#fff;display:grid;place-items:center;flex:none}
 .gyl-strip-go{margin-left:auto;font-size:.85rem;font-weight:800;flex:none}
 .gyl-strip.is-none{background:#f2f5fa;color:var(--muted);font-size:.8rem;cursor:default}
+.gyl-det{margin-bottom:12px}
+.gyl-det .gy-pickup-map{margin:12px 0 0}
+.gyl-det .gy-pickup-map-preview{height:150px}
+.gyl-det-meta{margin-top:10px;font-size:.8rem;color:var(--muted)}
+.gyl-det-btns{display:flex;gap:8px;margin-top:10px}.gyl-det-btns .btn{flex:1;min-height:46px;justify-content:center}
 .gyl-shade{position:fixed;inset:0;z-index:120;background:rgba(5,18,38,.5);display:flex;align-items:flex-end}
 .gyl-navsheet{width:100%;background:#fff;border-radius:22px 22px 0 0;padding:8px 16px calc(18px + env(safe-area-inset-bottom));display:grid;gap:10px}
 .gyl-mini{position:relative;height:170px;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#eef1f5}
