@@ -41,6 +41,16 @@
 .gysync-note{background:var(--amber-bg,#fff5df);color:var(--amber,#a36614)!important;border-radius:12px;padding:10px 12px}
 .gysync-badge{position:fixed;left:0;right:0;top:0;z-index:2147482000;background:rgba(16,42,79,.94);color:#fff;font:600 .72rem/1.25 system-ui,sans-serif;padding:calc(4px + env(safe-area-inset-top)) 12px 4px;pointer-events:none;text-align:center;transition:opacity .25s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gysync-badge[hidden]{display:block!important;opacity:0}
+.gysync-roles{display:flex;flex-wrap:wrap;gap:8px}
+.gysync-roles label{position:relative;cursor:pointer}.gysync-roles input{position:absolute;opacity:0;pointer-events:none}
+.gysync-roles span{display:inline-flex;align-items:center;min-height:42px;padding:0 15px;border-radius:99px;border:1px solid var(--line,#e4e9f1);background:var(--surface,#fff);font-weight:700;font-size:.92rem}
+.gysync-roles input:checked+span{background:var(--blue,#2469ea);border-color:var(--blue,#2469ea);color:#fff}
+.gysync-roles input:focus-visible+span{outline:2px solid var(--blue,#2469ea);outline-offset:2px}
+.gysync-link{background:var(--soft,#f2f5fa);border-radius:12px;padding:11px 12px;font-size:.82rem;word-break:break-all;color:var(--ink,#182b45);user-select:all}
+.gysync-ok{display:flex;gap:10px;align-items:center;background:var(--green-bg,#e9f7f0);color:var(--green,#16805b);border-radius:12px;padding:10px 12px;font-weight:700;font-size:.9rem}
+.gysync-x{position:absolute;top:14px;right:14px;width:36px;height:36px;border:0;border-radius:11px;background:var(--soft,#f2f5fa);color:var(--muted,#6e7f94);font-size:20px;line-height:1;cursor:pointer}
+.gysync-card{position:relative}
+.gysync-invite [hidden]{display:none!important}
 .gysync-badge.is-error{background:rgba(189,60,67,.95)}
 </style>
 <script id="gy-sync-layer">
@@ -93,7 +103,8 @@ var SHARED_BASE={
   'gy_employee_wage_5day_v1':1,           // davomat va ish haqi
   'gy_saas_companies_proto_v1':1,         // korxonalar
   'gilam_crm_settings_v1':1,              // mijozlar bazasi sozlamalari
-  'gy_join_requests_v1':1                 // qo'shilish so'rovlari
+  'gy_join_requests_v1':1,                // qo'shilish so'rovlari
+  'gy_invites_v1':1                       // bir martalik taklif havolalari
 };
 var TENANT_RE=/^gy_saas_tenant_[a-z0-9-]+::/;
 var WS_KEY='gy_sync_workspace_v1',OUTBOX_KEY='gy_sync_outbox_v1';
@@ -353,6 +364,8 @@ function runDeferred(){
 function startApp(){
   if(appStarted||appGate)return;
   var acc=resolveAccess();
+  if(acc.deny==='unknown'&&redeemInvite())acc=resolveAccess();
+  if(!acc.deny&&nGet(INV_TOKEN_KEY))nSet(INV_TOKEN_KEY,null);
   if(acc.deny){appGate=true;clearTimeout(bootTimer);showDenied(acc);return}
   applyAccess(acc);
   appStarted=true;clearTimeout(bootTimer);
@@ -411,6 +424,113 @@ function sendJoinRequest(){
   list.unshift({id:id,name:name||('Foydalanuvchi '+id),username:u&&u.username?String(u.username):'',photoUrl:photo,companyId:nGet(INVITE_KEY)||'main',at:Date.now(),status:'pending'});
   var v=JSON.stringify(list.slice(0,200));rawSet(JR_KEY,v);onWrite(JR_KEY,v);
 }
+
+/* ---------- Bir martalik taklif havolasi: ID kiritmasdan, so'rovsiz qo'shilish ---------- */
+var INV_KEY='gy_invites_v1',INV_DAYS=7,invError='';
+var ROLE_SECTIONS={admin:null,driver:['pickup','received','delivery','deliveryPlans'],washer:['wash','dry'],packer:['pack','ready'],store:['warehouse','delivery'],operator:['pickup','received','debt']};
+var ROLE_LABEL={driver:'Haydovchi',washer:'Yuvuvchi',packer:'Qadoqlovchi',store:'Omborchi',operator:'Operator',admin:'Administrator'};
+var ALL_SECTIONS=['pickup','received','wash','dry','pack','delivery','warehouse','ready','debt','expenses','workStats','deliveryPlans'];
+function readInvites(){var a=pj(rawGet(INV_KEY));return Array.isArray(a)?a.filter(function(x){return x&&x.id}):[]}
+function writeShared(k,v){if(!base.hasOwnProperty(k))setBase(k,rawGet(k));rawSet(k,v);onWrite(k,v)}
+function saveInvites(list){var now=Date.now();list=list.filter(function(x){return x.usedAt?now-x.usedAt<30*864e5:x.expires>now-30*864e5});writeShared(INV_KEY,JSON.stringify(list.slice(0,300)))}
+function staffKey(cid){return cid==='main'?STAFF_KEY:'gy_saas_tenant_'+cid+'::'+STAFF_KEY}
+function companyOf(cid){var saas=pj(rawGet(SAAS_KEY)),list=saas&&Array.isArray(saas.companies)?saas.companies:[];return list.filter(function(c){return c&&c.id===cid})[0]||null}
+function tgUser(){try{return tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user||null}catch(e){return null}}
+function inviteBy(t){return readInvites().filter(function(x){return x.id===t})[0]||null}
+function notifyTo(ids,text){if(!CONFIG.notifyURL||!ids.length||!tg||!tg.initData)return;setTimeout(function(){try{fetch(CONFIG.notifyURL,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData,ws:code,to:ids,text:text})}).catch(function(){})}catch(e){}},5000)}
+/* Havolani ochgan odamni ishxonaga qo'shadi. true — qo'shildi. */
+function redeemInvite(){
+  var t=nGet(INV_TOKEN_KEY);if(!t||!active||!initialLoaded)return false;
+  var me=tgId(),u=tgUser();if(!me)return false;
+  var inv=inviteBy(t);
+  function fail(msg){invError=msg;nSet(INV_TOKEN_KEY,null);return false}
+  if(!inv)return fail('Taklif havolasi topilmadi. Rahbardan yangi havola so‘rang.');
+  if(inv.usedBy&&String(inv.usedBy)!==me)return fail('Bu taklif havolasi allaqachon ishlatilgan. Rahbardan yangi havola so‘rang.');
+  if(!inv.usedBy&&inv.expires<Date.now())return fail('Taklif havolasining muddati tugagan. Rahbardan yangi havola so‘rang.');
+  var name=u?[u.first_name,u.last_name].filter(Boolean).join(' ').trim():'';if(!name)name='Xodim';
+  var uname=u&&u.username?String(u.username):'',photo=u&&/^https:\/\/[^\s"'<>]+$/i.test(String(u.photo_url||''))?String(u.photo_url):'';
+  var cid=inv.companyId||'main',comp=companyOf(cid);
+  if(cid!=='main'&&!comp)return fail('Ishxona topilmadi. Rahbar bilan bog‘laning.');
+  if(comp&&comp.status==='blocked')return fail('Ishxona vaqtincha yopilgan.');
+  var who;
+  if(inv.kind==='leader'){
+    if(cid==='main')return fail('Havola noto‘g‘ri.');
+    if(comp.leaderTelegramId&&String(comp.leaderTelegramId)!==me)return fail('Bu ishxonaga rahbar allaqachon biriktirilgan.');
+    var saas=pj(rawGet(SAAS_KEY));
+    saas.companies=saas.companies.map(function(c){if(!c||c.id!==cid)return c;var n={};for(var k in c)n[k]=c[k];n.leaderTelegramId=me;if(!n.leader||n.leader==='Rahbar')n.leader=name;n.joinMethod='link';if(!n.joined){n.joined=true;n.inviteCode='';if(n.planId==='trial'){var d=new Date(),e=new Date();e.setDate(e.getDate()+Number(n.planDays||15));n.subscriptionPending=false;n.subscriptionStart=ymd(d);n.expires=ymd(e)}}return n});
+    writeShared(SAAS_KEY,JSON.stringify(saas));
+    var sk=staffKey(cid),st=pj(rawGet(sk));st=Array.isArray(st)?st:[];
+    var has=false;st=st.map(function(m){if(m&&m.id==='tenant-leader'){has=true;var n={};for(var k in m)n[k]=m[k];n.telegramId=me;n.telegramName=name;n.telegramUsername=uname;n.telegramPhotoUrl=photo;if(!n.name||n.name==='Rahbar')n.name=name;return n}return m});
+    if(!has)st.unshift({id:'tenant-leader',name:name,telegramId:me,telegramName:name,telegramUsername:uname,telegramPhotoUrl:photo,role:'admin',sections:(comp.features||ALL_SECTIONS).slice(),rights:['view','create','edit','delete'],active:true,demo:false});
+    writeShared(sk,JSON.stringify(st));
+    who=name+' — '+(comp.name||'ishxona')+' rahbari';
+  }else{
+    var k2=staffKey(cid),rows=pj(rawGet(k2));rows=Array.isArray(rows)?rows:[];
+    if(!rows.some(function(m){return m&&String(m.telegramId||'')===me})){
+      var lim=comp&&!comp.unlimited?Number(comp.limit||30):0;
+      if(lim&&rows.length>=lim)return fail('Ishxonada xodimlar limiti tugagan. Rahbar bilan bog‘laning.');
+      var feats=comp&&Array.isArray(comp.features)?comp.features:ALL_SECTIONS;
+      var secs=(ROLE_SECTIONS[inv.role]||feats).filter(function(x){return feats.indexOf(x)>=0});
+      rows.push({id:'gy-staff-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),name:name,firstName:u&&u.first_name||name,telegramId:me,telegramName:name,telegramUsername:uname,telegramPhotoUrl:photo,role:ROLE_LABEL[inv.role]?inv.role:'driver',sections:secs,rights:inv.role==='admin'?['view','create','edit','delete']:['view','create','edit'],active:true,demo:false,joinMethod:'link'});
+      writeShared(k2,JSON.stringify(rows));
+    }
+    who=name+' ('+(ROLE_LABEL[inv.role]||'Xodim')+')';
+  }
+  saveInvites(readInvites().map(function(x){if(x.id!==t)return x;var n={};for(var k in x)n[k]=x[k];n.usedBy=me;n.usedName=name;n.usedAt=Date.now();return n}));
+  nSet(INV_TOKEN_KEY,null);invError='';
+  if(inv.by&&String(inv.by)!==me)notifyTo([String(inv.by)],'✅ '+who+' ilovaga qo‘shildi.');
+  return true;
+}
+function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function newToken(){var A='abcdefghijkmnpqrstuvwxyz23456789',r=new Uint32Array(12),s='';try{crypto.getRandomValues(r)}catch(e){for(var i=0;i<12;i++)r[i]=Math.random()*4294967296}for(var j=0;j<12;j++)s+=A[r[j]%A.length];return s}
+function canInvite(cid){var c=currentCtx(),id=tgId();if(isSuper(id))return true;return c.mode==='owner'&&c.companyId===cid&&!c.superPreview}
+function createInvite(kind,cid,role){
+  if(!active||!code||!canInvite(cid))return null;
+  var t=newToken(),inv={id:t,kind:kind==='leader'?'leader':'worker',companyId:cid||'main',role:kind==='leader'?'':(ROLE_LABEL[role]?role:'driver'),by:tgId(),byName:(function(){var u=tgUser();return u?[u.first_name,u.last_name].filter(Boolean).join(' '):''})(),at:Date.now(),expires:Date.now()+INV_DAYS*864e5};
+  var list=readInvites();list.unshift(inv);saveInvites(list);
+  return {token:t,link:CONFIG.appLink+(CONFIG.appLink.indexOf('?')>=0?'&':'?')+'startapp='+encodeURIComponent(code+'__i_'+t)};
+}
+function shareLink(link,text){
+  var url='https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent(text);
+  try{if(tg&&inTelegram&&tg.openTelegramLink){tg.openTelegramLink(url);return}}catch(e){}
+  try{if(navigator.share){navigator.share({text:text,url:link}).catch(function(){});return}}catch(e){}
+  window.open(url,'_blank');
+}
+/* Taklif oynasi: lavozimni tanlash -> havola -> Telegramda yuborish */
+function openInvite(o){
+  o=o||{};var kind=o.kind==='leader'?'leader':'worker',cid=o.companyId||'main',comp=companyOf(cid);
+  var cname=comp&&comp.name||(cid==='main'?'YANGI DUNYO':'Ishxona');
+  document.querySelectorAll('.gysync-invite').forEach(function(x){x.remove()});
+  if(!canInvite(cid)){alert('Taklif qilish uchun ruxsat yo‘q');return}
+  if(!active){alert('Internetga ulanib bo‘lmadi. Taklif havolasi uchun internet kerak.');return}
+  var sh=document.createElement('div');sh.className='gysync-shade is-sheet gysync-invite';
+  var roles=['driver','washer','packer','store','operator','admin'];
+  var pick=kind==='worker'?'<p style="font-weight:700;color:var(--ink,#182b45)">Lavozimi</p><div class="gysync-roles" role="radiogroup" aria-label="Lavozimi">'+roles.map(function(r,i){return '<label><input type="radio" name="gyInvRole" value="'+r+'"'+(i===0?' checked':'')+'><span>'+ROLE_LABEL[r]+'</span></label>'}).join('')+'</div><p>Bo‘limlar lavozimga qarab o‘zi belgilanadi, keyin o‘zgartirish mumkin.</p>':
+    '<p>'+esc(cname)+' rahbari havolani bossa, ishxona unga o‘zi biriktiriladi. Telegram ID kerak emas.</p>';
+  sh.innerHTML='<div class="gysync-card" role="dialog" aria-modal="true" aria-label="Taklif qilish"><button type="button" class="gysync-x" data-inv-close aria-label="Yopish">×</button>'+
+    '<h2 style="padding-right:40px">'+(kind==='leader'?'Rahbarni taklif qilish':'Xodim taklif qilish')+'</h2>'+
+    '<div data-inv-step1>'+pick+'<button type="button" class="gysync-btn" data-inv-make style="width:100%;margin-top:14px">Havola yaratish</button></div>'+
+    '<div data-inv-step2 hidden style="display:grid;gap:12px"><div class="gysync-ok">✓ Havola tayyor</div><div class="gysync-link" data-inv-link></div>'+
+    '<button type="button" class="gysync-btn" data-inv-share>Telegramda yuborish</button><button type="button" class="gysync-btn secondary" data-inv-copy>Havolani nusxalash</button>'+
+    '<p>Havola '+INV_DAYS+' kun amal qiladi va faqat bitta odam uchun. U havolani bosib ilovaga kiradi — boshqa hech narsa kerak emas'+(kind==='worker'?'':'')+'.</p>'+
+    (kind==='worker'?'<button type="button" class="gysync-btn ghost" data-inv-more>Yana bir xodim taklif qilish</button>':'')+'</div></div>';
+  document.body.appendChild(sh);
+  var link='',text='';
+  function close(){sh.remove()}
+  sh.addEventListener('click',function(e){if(e.target===sh||e.target.closest('[data-inv-close]'))close()});
+  sh.querySelector('[data-inv-make]').onclick=function(){
+    var role=kind==='worker'?(sh.querySelector('[name=gyInvRole]:checked')||{}).value:'';
+    var r=createInvite(kind,cid,role);if(!r){alert('Havola yaratib bo‘lmadi');return}
+    link=r.link;text=kind==='leader'?'«'+cname+'» ishxonasining rahbari sifatida YANGI DUNYO ilovasiga kiring:':'«'+cname+'» ishxonasiga '+ROLE_LABEL[role].toLowerCase()+' sifatida qo‘shilish uchun havolani bosing:';
+    sh.querySelector('[data-inv-link]').textContent=link;
+    sh.querySelector('[data-inv-step1]').hidden=true;sh.querySelector('[data-inv-step2]').hidden=false;
+  };
+  sh.querySelector('[data-inv-share]').onclick=function(){shareLink(link,text)};
+  sh.querySelector('[data-inv-copy]').onclick=function(){copyText(text+'\n'+link,this)};
+  var more=sh.querySelector('[data-inv-more]');if(more)more.onclick=function(){sh.querySelector('[data-inv-step1]').hidden=false;sh.querySelector('[data-inv-step2]').hidden=true};
+}
+window.__gyInviteOpen=openInvite;
+window.__gyInviteList=function(cid){return readInvites().filter(function(x){return (x.companyId||'main')===cid})};
 var deniedEl=null,deniedTimer=null;
 function showDenied(a){
   if(deniedEl){return}
@@ -420,7 +540,7 @@ function showDenied(a){
     ?'<h2>Ilovani Telegram orqali oching</h2><p>Bu ilova faqat Telegram bot ichida ishlaydi: shu orqali kimligingiz aniqlanadi.</p>'
     :a.deny==='blocked'
     ?'<h2>Ishxona vaqtincha yopilgan</h2><p>Ishxonangiz hozir foydalanishga yopiq. Rahbaringiz bilan bog‘laning.</p>'
-    :'<h2>Sizga hali ruxsat berilmagan</h2><p data-jr-text>Rahbaringizga qo‘shilish so‘rovini yuboring. U tasdiqlashi bilan ilova o‘zi ochiladi.</p>'+
+    :(invError?'<p class="gysync-err">'+esc(invError)+'</p>':'')+'<h2>Sizga hali ruxsat berilmagan</h2><p data-jr-text>Rahbaringizga qo‘shilish so‘rovini yuboring. U tasdiqlashi bilan ilova o‘zi ochiladi.</p>'+
      '<button type="button" class="gysync-btn" data-join-request>Qo‘shilish so‘rovini yuborish</button>'+
      '<p class="gysync-note" data-jr-sent hidden>✓ So‘rov yuborildi. Rahbar tasdiqlashini kuting — ilova o‘zi ochiladi.</p>'+
      '<p class="gysync-err" data-jr-rejected hidden>So‘rovingiz rad etilgan. Rahbaringiz bilan bog‘laning yoki qayta yuboring.</p>'+
@@ -436,21 +556,22 @@ function showDenied(a){
   if(jb)jb.onclick=function(){if(!active||!appGateRequestable()){jb.textContent='Internetga ulanib bo‘lmadi, qayta urinib ko‘ring';return}sendJoinRequest();jrState()};
   jrState();deniedEl.__jrState=jrState;
   // Rahbar qo'shishi bilan avtomatik ochiladi
-  deniedTimer=setInterval(function(){if(deniedEl&&deniedEl.__jrState)deniedEl.__jrState();var b=resolveAccess();if(!b.deny){clearInterval(deniedTimer);deniedEl.remove();deniedEl=null;applyAccess(b);appGate=false;startApp()}},2000);
+  deniedTimer=setInterval(function(){if(deniedEl&&deniedEl.__jrState)deniedEl.__jrState();var b=resolveAccess();if(b.deny==='unknown'&&redeemInvite())b=resolveAccess();if(!b.deny){clearInterval(deniedTimer);deniedEl.remove();deniedEl=null;applyAccess(b);appGate=false;startApp()}},2000);
 }
 var appGate=false;
 
 /* ---------- Ishxona kodi */
 function normCode(c){return String(c||'').toUpperCase().replace(/\s+/g,'')}
 function validCode(c){return /^[A-Z0-9_-]{8,64}$/.test(c)}
-var INVITE_KEY='gy_sync_invite_company_v1';
+var INVITE_KEY='gy_sync_invite_company_v1',INV_TOKEN_KEY='gy_sync_invite_token_v1';
 function launchCode(){
   var raw='';
   try{raw=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.start_param||''}catch(e){}
   if(!raw){try{var q=new URLSearchParams(location.search);raw=q.get('ws')||q.get('tgWebAppStartParam')||''}catch(e){raw=''}}
   raw=String(raw||'');var parts=raw.split('__'),c=normCode(parts[0]),comp=(parts[1]||'').toLowerCase();
   if(!validCode(c))return '';
-  if(/^[a-z0-9-]{2,40}$/.test(comp))nSet(INVITE_KEY,comp);
+  if(/^i_[a-z0-9]{8,20}$/.test(comp))nSet(INV_TOKEN_KEY,comp.slice(2));
+  else if(/^[a-z0-9-]{2,40}$/.test(comp))nSet(INVITE_KEY,comp);
   return c;
 }
 function newCode(){
@@ -612,15 +733,28 @@ function showHomeOffer(){
   var shade=document.createElement('div');shade.className='gysync-shade is-sheet';
   shade.innerHTML='<div class="gysync-card" role="dialog" aria-modal="true" aria-label="Ilovani ekranga qo‘shish"><div class="gysync-home"><img src="apple-touch-icon.png" alt=""><div><h2>Telefon ekraniga qo‘shing</h2><p>Ilova boshqa dasturlar kabi alohida belgi bo‘lib turadi — botga kirmasdan bir bosishda ochiladi.</p></div></div><button type="button" class="gysync-btn" data-home-add>Ekranga qo‘shish</button><button type="button" class="gysync-btn ghost" data-home-later>Keyinroq</button></div>';
   document.body.appendChild(shade);
-  function close(){nSet(HOME_KEY,'1');shade.remove()}
+  function close(){nSet(HOME_KEY,'1');shade.remove();try{window.__gyHomeRefresh&&window.__gyHomeRefresh()}catch(e){}}
   shade.addEventListener('click',function(e){if(e.target===shade)close()});
   shade.querySelector('[data-home-later]').onclick=close;
   shade.querySelector('[data-home-add]').onclick=function(){close();addHome()};
 }
-function maybeOfferHome(){
-  if(!homeSupported()||nGet(HOME_KEY))return;
-  try{tg.checkHomeScreenStatus(function(st){if(st==='missed'||st==='unknown')showHomeOffer();else if(st==='added')nSet(HOME_KEY,'1')})}catch(e){}
+var homeStatus='';
+function mobileTg(){try{return inTelegram&&/^(android|android_x|ios)$/.test(String(tg.platform||''))}catch(e){return false}}
+function checkHome(cb){
+  if(!homeSupported()){homeStatus=mobileTg()?'old':'unsupported';if(cb)cb(homeStatus);return}
+  try{tg.checkHomeScreenStatus(function(st){homeStatus=st||'unknown';if(st==='added')nSet(HOME_KEY,'1');if(cb)cb(homeStatus);try{window.__gyHomeRefresh&&window.__gyHomeRefresh()}catch(e){}})}catch(e){homeStatus='unknown';if(cb)cb(homeStatus)}
 }
+function maybeOfferHome(){
+  checkHome(function(st){if(nGet(HOME_KEY))return;if(st==='missed'||st==='unknown')showHomeOffer()});
+}
+try{if(tg&&tg.onEvent)tg.onEvent('homeScreenAdded',function(){homeStatus='added';nSet(HOME_KEY,'1');document.querySelectorAll('[data-gy-home-banner]').forEach(function(x){x.remove()})})}catch(e){}
+var HOME_BANNER_KEY='gy_home_banner_hide_v1';
+window.__gyHome={
+  status:function(){return homeStatus},
+  showBanner:function(){var h=Number(nGet(HOME_BANNER_KEY)||0);return !!nGet(HOME_KEY)&&!document.querySelector('.gysync-shade')&&(homeStatus==='missed'||homeStatus==='unknown'||homeStatus==='old')&&!(h&&h>Date.now())},
+  hide:function(){nSet(HOME_BANNER_KEY,String(Date.now()+5*864e5))},
+  add:function(){if(homeStatus==='old'){alert('Telefon ekraniga belgi qo‘yish uchun Telegramni yangilang (Play Market / App Store), so‘ng ilovani qayta oching.');return}addHome()}
+};
 
 /* ---------- Telegram */
 function tgInit(){
@@ -7093,7 +7227,7 @@ function gySaasCompanyDetail(){const c=gySaasCompany(gySaasSelected);if(!c){gySa
 }
 function gyCreatePerms(p){return gyStaffStages.slice(0,p.id==='premium'?12:p.id==='standard'?11:8).map(x=>x[0])}
 function gyCreateField(id,label,icon,html){return `<div class="gysaas-field"><label for="${id}">${label}</label><div class="gysub-input">${ic(icon)}${html}</div></div>`}
-function gySaasCompanyCreateSheet(c){const edit=gySaasScreen==='edit',p=edit?(gySubPlan(c)||{id:'legacy',name:'Amaldagi tarif',days:c.planDays||0,limit:c.limit,price:0}):gyPlans[0],f=gyCreateField,perms=edit?(c.features||[]):gyCreatePerms(p),method=edit?(c.joinMethod||(c.leaderTelegramId?'id':'link')):'link',plans=p.id==='legacy'?[p,...gyPlans]:gyPlans;return `<div class="gy-company-create-overlay"><form class="gysaas-panel gy-company-create" id="gysaasCompanyForm" role="dialog" aria-modal="true"><div class="sheet-handle"></div><div class="gy-company-sheet-head"><h2>${edit?'Ishxona sozlamalari':'Ishxona qo‘shish'}</h2><button type="button" class="icon-btn" data-gysaas="back">${ic('close')}</button></div><div class="gy-company-create-body"><div class="gysaas-formgrid">${f('gysaasCompanyName','Ishxona nomi','warehouse',`<input id="gysaasCompanyName" required maxlength="90" placeholder="Nomi" value="${esc(edit?(c.name||''):'')}">`)}${f('gysaasLeader','Rahbar','user',`<input id="gysaasLeader" required maxlength="80" placeholder="Ismi" value="${esc(edit?(c.leader||''):'')}">`)}${f('gyCompanyPhone','Telefon (ixtiyoriy)','phone',`<input id="gyCompanyPhone" type="tel" placeholder="+998" value="${esc(edit?(c.phone||''):'')}">`)}${f('gysaasLicense','Tarif','shield',`<select id="gysaasLicense">${plans.map(x=>`<option value="${x.id}" ${x.id===p.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`)}${f('gysaasLimit','Xodimlar limiti','users',`<input id="gysaasLimit" type="number" min="1" max="10000" placeholder="Cheklanmagan" value="${edit?(c.unlimited?'':c.limit):(p.limit||'')}">`)}${f('gysaasExpires','Muddat','clock',`<input id="gysaasExpires" readonly value="${edit&&!c.planDays&&!p.days?'Belgilanmagan':(edit?(c.planDays||p.days):p.days)+' kun'}">`)}</div><details class="card gy-create-perms" style="margin-top:12px"><summary><span class="gysub-nav-icon gy-perm-head-icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-5"/></svg></span><span class="gy-perm-head-label">Ruxsatlar <small id="gyCreatePermCount">${perms.length} / ${gyStaffStages.length} ta bo‘lim</small></span><svg class="ic gy-perm-head-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>${[['Buyurtmalar',gyStaffStages.slice(0,9)],['Boshqaruv',gyStaffStages.slice(9)]].map(([title,items])=>`<div class="gy-perm-group"><h4>${title}</h4><div class="gy-perm-grid">${items.map(([k,label])=>`<label class="gy-perm-tile"><input type="checkbox" data-gysaas-feature="${k}" ${perms.includes(k)?'checked':''}><span class="gy-perm-tile-icon">${ic(({pickup:'truck',received:'check',wash:'wash',dry:'wind',pack:'package',delivery:'truck',warehouse:'warehouse',ready:'check',debt:'wallet',expenses:'wallet',workStats:'chart',deliveryPlans:'calendar'})[k]||'shield')}</span><span class="gy-perm-tile-text">${esc(label)}</span><span class="gy-perm-tick">${ic('check','small')}</span></label>`).join('')}</div></div>`).join('')}</details><div class="summary-bar gy-create-summary"><div><strong id="gyCreatePlanName">${esc(p.name)}</strong><small id="gyCreatePlanNote">${edit&&c.expires?'Amal qilish muddati: '+esc(c.expires):p.id==='legacy'?'Muddat belgilanmagan':p.id==='trial'?'Sinov muddati rahbar birinchi kirganida boshlanadi.':'Obuna to‘lov tasdiqlangandan keyin boshlanadi.'}</small></div><strong id="gysubPrice">${p.id==='legacy'?'—':gySubMoney(p.price)}</strong></div><div class="gysaas-field" style="margin: 14px 0 8px; display:block"><label id="gyJoinMethodLabel">Rahbarni ulash</label></div><div class="gy-create-method" role="group" aria-labelledby="gyJoinMethodLabel"><label>${ic('message')}<input type="radio" name="gyJoinMethod" value="link" ${method==='link'?'checked':''}> Taklif havolasi</label><label>${ic('user')}<input type="radio" name="gyJoinMethod" value="id" ${method==='id'?'checked':''}> Telegram ID</label></div><div id="gyCreateLinkHint" ${method==='id'?'hidden':''} class="gysaas-tip">${edit?'Mavjud taklif kodi saqlanadi.':'Saqlangandan keyin taklif kodi namunasi yaratiladi.'}</div><div id="gyCreateIdField" ${method==='id'?'':'hidden'}>${f('gysaasTelegram','Telegram ID','message',`<input id="gysaasTelegram" inputmode="numeric" maxlength="20" placeholder="ID raqami" value="${esc(edit?(c.leaderTelegramId||''):'')}">`)}</div></div><div class="gysaas-rowactions gy-company-create-footer"><button type="button" class="gysaas-outline" data-gysaas="back">Bekor qilish</button><button type="button" data-gysaas="saveCompany" class="gysaas-primary">${ic('check')} Saqlash</button></div></form></div>`}
+function gySaasCompanyCreateSheet(c){const edit=gySaasScreen==='edit',p=edit?(gySubPlan(c)||{id:'legacy',name:'Amaldagi tarif',days:c.planDays||0,limit:c.limit,price:0}):gyPlans[0],f=gyCreateField,perms=edit?(c.features||[]):gyCreatePerms(p),method=edit?(c.joinMethod||(c.leaderTelegramId?'id':'link')):'link',plans=p.id==='legacy'?[p,...gyPlans]:gyPlans;return `<div class="gy-company-create-overlay"><form class="gysaas-panel gy-company-create" id="gysaasCompanyForm" role="dialog" aria-modal="true"><div class="sheet-handle"></div><div class="gy-company-sheet-head"><h2>${edit?'Ishxona sozlamalari':'Ishxona qo‘shish'}</h2><button type="button" class="icon-btn" data-gysaas="back">${ic('close')}</button></div><div class="gy-company-create-body"><div class="gysaas-formgrid">${f('gysaasCompanyName','Ishxona nomi','warehouse',`<input id="gysaasCompanyName" required maxlength="90" placeholder="Nomi" value="${esc(edit?(c.name||''):'')}">`)}${f('gysaasLeader','Rahbar','user',`<input id="gysaasLeader" maxlength="80" placeholder="Ismi (ixtiyoriy)" value="${esc(edit?(c.leader||''):'')}">`)}${f('gyCompanyPhone','Telefon (ixtiyoriy)','phone',`<input id="gyCompanyPhone" type="tel" placeholder="+998" value="${esc(edit?(c.phone||''):'')}">`)}${f('gysaasLicense','Tarif','shield',`<select id="gysaasLicense">${plans.map(x=>`<option value="${x.id}" ${x.id===p.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`)}${f('gysaasLimit','Xodimlar limiti','users',`<input id="gysaasLimit" type="number" min="1" max="10000" placeholder="Cheklanmagan" value="${edit?(c.unlimited?'':c.limit):(p.limit||'')}">`)}${f('gysaasExpires','Muddat','clock',`<input id="gysaasExpires" readonly value="${edit&&!c.planDays&&!p.days?'Belgilanmagan':(edit?(c.planDays||p.days):p.days)+' kun'}">`)}</div><details class="card gy-create-perms" style="margin-top:12px"><summary><span class="gysub-nav-icon gy-perm-head-icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-5"/></svg></span><span class="gy-perm-head-label">Ruxsatlar <small id="gyCreatePermCount">${perms.length} / ${gyStaffStages.length} ta bo‘lim</small></span><svg class="ic gy-perm-head-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>${[['Buyurtmalar',gyStaffStages.slice(0,9)],['Boshqaruv',gyStaffStages.slice(9)]].map(([title,items])=>`<div class="gy-perm-group"><h4>${title}</h4><div class="gy-perm-grid">${items.map(([k,label])=>`<label class="gy-perm-tile"><input type="checkbox" data-gysaas-feature="${k}" ${perms.includes(k)?'checked':''}><span class="gy-perm-tile-icon">${ic(({pickup:'truck',received:'check',wash:'wash',dry:'wind',pack:'package',delivery:'truck',warehouse:'warehouse',ready:'check',debt:'wallet',expenses:'wallet',workStats:'chart',deliveryPlans:'calendar'})[k]||'shield')}</span><span class="gy-perm-tile-text">${esc(label)}</span><span class="gy-perm-tick">${ic('check','small')}</span></label>`).join('')}</div></div>`).join('')}</details><div class="summary-bar gy-create-summary"><div><strong id="gyCreatePlanName">${esc(p.name)}</strong><small id="gyCreatePlanNote">${edit&&c.expires?'Amal qilish muddati: '+esc(c.expires):p.id==='legacy'?'Muddat belgilanmagan':p.id==='trial'?'Sinov muddati rahbar birinchi kirganida boshlanadi.':'Obuna to‘lov tasdiqlangandan keyin boshlanadi.'}</small></div><strong id="gysubPrice">${p.id==='legacy'?'—':gySubMoney(p.price)}</strong></div><div class="gysaas-field" style="margin: 14px 0 8px; display:block"><label id="gyJoinMethodLabel">Rahbarni ulash</label></div><div class="gy-create-method" role="group" aria-labelledby="gyJoinMethodLabel"><label>${ic('message')}<input type="radio" name="gyJoinMethod" value="link" ${method==='link'?'checked':''}> Taklif havolasi</label><label>${ic('user')}<input type="radio" name="gyJoinMethod" value="id" ${method==='id'?'checked':''}> Telegram ID</label></div><div id="gyCreateLinkHint" ${method==='id'?'hidden':''} class="gysaas-tip">${edit?'Rahbar hali ulanmagan bo‘lsa, ishxona sahifasidan unga havola yuborasiz.':'Saqlagach rahbarga yuboriladigan havola chiqadi — u bosib kirsa, ishxona unga biriktiriladi.'}</div><div id="gyCreateIdField" ${method==='id'?'':'hidden'}>${f('gysaasTelegram','Telegram ID','message',`<input id="gysaasTelegram" inputmode="numeric" maxlength="20" placeholder="ID raqami" value="${esc(edit?(c.leaderTelegramId||''):'')}">`)}</div></div><div class="gysaas-rowactions gy-company-create-footer"><button type="button" class="gysaas-outline" data-gysaas="back">Bekor qilish</button><button type="button" data-gysaas="saveCompany" class="gysaas-primary">${ic('check')} Saqlash</button></div></form></div>`}
 function gyCreateUpdatePerms(reset=false){const p=gyPlans.find(p=>p.id===document.getElementById('gysaasLicense')?.value);if(!p)return;const rows=[...document.querySelectorAll('.gy-company-create [data-gysaas-feature]')];if(reset)rows.forEach(x=>x.checked=gyCreatePerms(p).includes(x.dataset.gysaasFeature));const n=document.getElementById('gyCreatePermCount');if(n)n.textContent=rows.filter(x=>x.checked).length+' / '+rows.length+' ta bo‘lim'}
 
 document.addEventListener('change',e=>{if(!e.target.closest('.gy-company-create'))return;if(e.target.name==='gyJoinMethod'){const id=e.target.value==='id';document.getElementById('gyCreateIdField').hidden=!id;document.getElementById('gyCreateLinkHint').hidden=id;document.getElementById('gysaasTelegram').required=id}gyCreateUpdatePerms(false)});
@@ -7156,10 +7290,10 @@ function gySaasEnter(companyId,mode='owner',memberId=''){
  if(gyArrowSession){gyAccountSwitch({mode,companyId,memberId});return;}gySaasNativeSet(GY_SAAS_CONTEXT_KEY,JSON.stringify({mode,companyId,memberId,superPreview:true}));location.reload();
 }
 function gySaasReturn(){if(gyArrowSession){try{gyPreviewClear()}catch(_){}gyArrowSession=null;}gySaasNativeSet(GY_SAAS_CONTEXT_KEY,JSON.stringify({mode:'super',companyId:'main',memberId:'',superPreview:true}));window.location.hash='gy-admin-return';location.reload()}
-function gySaasFormSave(){if(!['create','edit'].includes(gySaasScreen))return;const form=document.getElementById('gysaasCompanyForm');if(!form)return;if(!form.reportValidity())return;const name=document.getElementById('gysaasCompanyName')?.value.trim();const lead=document.getElementById('gysaasLeader')?.value.trim()||'';const method=document.querySelector('[name=gyJoinMethod]:checked')?.value;const tg=method==='link'?'':document.getElementById('gysaasTelegram')?.value.trim()||'';const rawLimit=document.getElementById('gysaasLimit')?.value;const unlimited=rawLimit==='Cheklanmagan'||(rawLimit===''&&(gyPlans.find(p=>p.id===document.getElementById('gysaasLicense')?.value)?.limit===0||gySaasScreen==='edit'&&gySaasCompany(gySaasSelected)?.unlimited));const limit=unlimited?10000:Number(rawLimit);if((!lead||method==='id'&&!/^[1-9]\d{0,19}$/.test(tg)))return notify('Rahbar ismi va Telegram IDni tekshiring','error');
+function gySaasFormSave(){if(!['create','edit'].includes(gySaasScreen))return;const form=document.getElementById('gysaasCompanyForm');if(!form)return;if(!form.reportValidity())return;const name=document.getElementById('gysaasCompanyName')?.value.trim();const lead=document.getElementById('gysaasLeader')?.value.trim()||'';const method=document.querySelector('[name=gyJoinMethod]:checked')?.value;const tg=method==='link'?'':document.getElementById('gysaasTelegram')?.value.trim()||'';const rawLimit=document.getElementById('gysaasLimit')?.value;const unlimited=rawLimit==='Cheklanmagan'||(rawLimit===''&&(gyPlans.find(p=>p.id===document.getElementById('gysaasLicense')?.value)?.limit===0||gySaasScreen==='edit'&&gySaasCompany(gySaasSelected)?.unlimited));const limit=unlimited?10000:Number(rawLimit);if(method==='id'&&(!lead||!/^[1-9]\d{0,19}$/.test(tg)))return notify('Rahbar ismi va Telegram IDni tekshiring','error');
  if(!name||name.length<2){gyCompanySheet('company');return notify('Ishxona nomini kiriting','error')}if(tg&&!/^\d{4,20}$/.test(tg)){gyCompanySheet('leader');return notify('Telegram ID raqamdan iborat bo‘lishi kerak','error')}if(!Number.isSafeInteger(limit)||limit<1||limit>10000){gyCompanySheet('company');return notify('Xodim limitini tekshiring','error')}
  const fresh=gySaasScreen==='create',old=fresh?null:gySaasCompany(gySaasSelected);const id=fresh?'ws-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,6):old.id;
- const input={id,name,leader:lead,leaderTelegramId:tg,status:document.getElementById('gysaasStatus')?.value||'active',license:document.getElementById('gysaasLicense')?.value||'trial',limit,expires:document.getElementById('gysaasExpires')?.value||'',features:[...form.querySelectorAll('[data-gysaas-feature]:checked')].map(x=>x.dataset.gysaasFeature),inviteCode:old?.inviteCode||'YD-'+Math.random().toString(36).slice(2,10).toUpperCase(),createdAt:old?.createdAt||Date.now(),isBase:old?.isBase||false};
+ const input={id,name,leader:lead||'Rahbar',leaderTelegramId:tg,status:document.getElementById('gysaasStatus')?.value||'active',license:document.getElementById('gysaasLicense')?.value||'trial',limit,expires:document.getElementById('gysaasExpires')?.value||'',features:[...form.querySelectorAll('[data-gysaas-feature]:checked')].map(x=>x.dataset.gysaasFeature),inviteCode:old?.inviteCode||'YD-'+Math.random().toString(36).slice(2,10).toUpperCase(),createdAt:old?.createdAt||Date.now(),isBase:old?.isBase||false};
  if(fresh){const p=gyPlans.find(p=>p.id===input.license);if(!p)return notify('Tarifni tanlang','error');input.planId=p.id;input.license=p.id==='trial'?'trial':'active';input.unlimited=unlimited;input.expires='';input.subscriptionStart='';input.subscriptionPending=true;input.joined=false;input.paid=false;input.joinMethod=method||'id';input.phone=document.getElementById('gyCompanyPhone')?.value.trim()||'';input.planDays=p.days;input.limitOverride=limit!==(p.limit||10000)||unlimited!==!p.limit;if(gySaasData.companies.some(c=>c.name.toLowerCase()===name.toLowerCase()||(tg&&c.leaderTelegramId===tg)))return notify('Bu ishxona yoki Telegram ID mavjud','error'); }else{if(gySaasData.companies.some(c=>c.id!==id&&(c.name.toLowerCase()===name.toLowerCase()||(tg&&c.leaderTelegramId===tg))))return notify('Bu ishxona yoki Telegram ID mavjud','error');const chosen=gyPlans.find(p=>p.id===input.license),changed=!!chosen&&chosen.id!==old.planId;const newTg=method==='link'?old.leaderTelegramId||'':tg;Object.assign(input,{...old,...input,leaderTelegramId:newTg,status:old.status,license:changed?(chosen.id==='trial'?'trial':'active'):old.license,planId:changed?chosen.id:old.planId,unlimited,expires:changed?'':old.expires,subscriptionStart:changed?'':old.subscriptionStart,subscriptionPending:changed?true:old.subscriptionPending,joined:newTg===old.leaderTelegramId?old.joined:false,paid:changed?false:old.paid,joinMethod:method||old.joinMethod,phone:document.getElementById('gyCompanyPhone')?.value.trim()||'',planDays:changed?chosen.days:old.planDays,limitOverride:changed?limit!==(chosen.limit||10000):old.limitOverride||limit!==old.limit});}
 
  if(!input.features.length){gyCompanySheet('permissions');return notify('Kamida bitta bo‘lim yoqilgan bo‘lishi kerak','error')}
@@ -7170,7 +7304,7 @@ function gySaasFormSave(){if(!['create','edit'].includes(gySaasScreen))return;co
    gySaasNativeSet('gy_saas_tenant_'+id+'::'+TEN_DEMO_STORAGE,'done');
    gySaasNativeSet('gy_saas_tenant_'+id+'::'+GY_STAFF_LOCAL_KEY,JSON.stringify([{id:'tenant-leader',name:lead||'Rahbar',telegramId:tg,role:'admin',sections:input.features,rights:['view','create','edit','delete'],active:true,demo:false}]));
  }catch(e){notify('Ishxona ma’lumot maydoni yaratilmagan bo‘lishi mumkin','error')}}
- gySaasSelected=id;if(fresh){gyListFilter='all';gyListQuery='';}gySaasScreen=fresh?'list':'detail';render();notify(gyPersistentStore?'Ishxona saqlandi':'Ishxona qo‘shildi (vaqtinchalik xotirada)','success');
+ gySaasSelected=id;if(fresh){gyListFilter='all';gyListQuery='';}gySaasScreen=fresh?'list':'detail';render();notify(gyPersistentStore?'Ishxona saqlandi':'Ishxona qo‘shildi (vaqtinchalik xotirada)','success');if(fresh&&!tg)setTimeout(()=>window.__gyInviteOpen?.({kind:'leader',companyId:id}),350);
 }
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-gysaas]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();const action=b.dataset.gysaas;
@@ -7565,7 +7699,7 @@ function gyStaffListPage(){
  if(gyStaffEdit)return gyStaffEditPage();
  const live=gyStaffRows.filter(x=>x.active).length;
  return `<div class="gym-wrap"><div class="gym-toolbar"><button type="button" class="gym-back" data-gy-staff="permissions">${ic('arrow')} Ruxsatlarga qaytish</button><button type="button" class="gym-add" aria-label="Xodim qo‘shish" data-gy-staff="add">${ic('plus')} Xodim qo‘shish</button></div><section class="gym-surface"><div class="gym-head"><div><h2>Xodimlar</h2><p class="gym-muted" style="margin:3px 0 0">${gyStaffRows.length} ta xodim · ${live} ta faol</p></div></div>
- <div class="gym-note">Xodim qo‘shib, Telegram ID sini kiriting yoki unga ⚙ → Ishxona bo‘limidagi taklif havolasini yuboring. Xodim dasturga o‘z Telegrami orqali kiradi.</div>
+ <div class="gym-note">Eng osoni — yuqoridagi «Xodim taklif qilish»: havolani yuborasiz, xodim bosib o‘zi qo‘shiladi. «Xodim qo‘shish» orqali qo‘lda kiritsangiz, Telegram ID kerak bo‘ladi.</div>
  <div class="gym-list">${gyStaffRows.length?gyStaffRows.map(gyStaffCard).join(''):`<div class="gym-empty">${ic('user')}<p>Xodim yo‘q</p></div>`}</div></section></div>`;
 }
 
@@ -9477,7 +9611,7 @@ setTimeout(()=>{try{
  if(!c||c.joined||c.status==='blocked'||!tg||String(c.leaderTelegramId||'')!==tg.id)return;
  c.joined=true;c.inviteCode='';
  if(c.planId==='trial'){c.subscriptionPending=false;c.subscriptionStart=dateKey();c.expires=gySubDate(c.planDays||gySubPlan(c)?.days||15)}
- gySaasLog(c.id,'Rahbar ilovaga ulandi');gySaasWrite();render();
+ gySaasLog(c.id,'Rahbar ilovaga ulandi');gySaasWrite();if(!gySubReadOnly())document.getElementById('gySubOverlay')?.remove();render();
 }catch(e){console.warn(e)}},0);
 /* ---- Xodimni tahrirlash (Super Admin → Ishxona → Xodim profili) ---- */
 const gySeOrigDetail=gySaasStaffDetailPage;
@@ -9654,6 +9788,52 @@ document.addEventListener('click',e=>{if(e.target.closest('[data-gyjr-open]')){e
 .gyjr-btns{display:flex;gap:8px;width:100%}.gyjr-btns .btn{flex:1}
 [data-gyjr-newonly]{display:grid;gap:14px}[data-gyjr-newonly][hidden],[data-gyjr-staffonly][hidden]{display:none}
 `;document.head.append(st)})();
+/* ---- Bir martalik taklif havolasi (ID kiritmasdan) va bosh ekran belgisi ---- */
+function gyInvActive(cid){try{const now=Date.now();return (window.__gyInviteList?.(cid)||[]).filter(x=>!x.usedBy&&x.expires>now)}catch(e){return []}}
+function gyInvCard(title,sub,buttons){const el=document.createElement('section');el.className='gyinv-card';el.dataset.gyInvCard='1';el.innerHTML=`<span class="crmx-tile">${ic('message')}</span><div class="gyinv-copy"><strong>${title}</strong><small>${sub}</small></div><div class="gyinv-btns">${buttons}</div>`;return el}
+function gyInvInject(){
+ const main=document.querySelector('main.page');if(!main)return;
+ main.querySelectorAll('[data-gy-inv-card],[data-gy-home-banner]').forEach(x=>x.remove());
+ const sp=gySaasContext.superPreview&&gySaasContext.mode!=='super';
+ if(view==='staffManager'&&gyStaffMode==='list'&&!sp&&(gySaasContext.mode==='owner'||gySaasContext.mode==='super')){
+  const cid=gySaasContext.mode==='super'?'main':gySaasContext.companyId,n=gyInvActive(cid).length;
+  const card=gyInvCard('Havola bilan taklif qiling',`Xodim havolani bosib o‘zi qo‘shiladi — ID kerak emas.${n?' '+n+' ta havola hali ishlatilmagan.':''}`,`<button type="button" class="btn primary" data-gy-inv="worker" data-cid="${esc(cid)}">${ic('plus','small')} Xodim taklif qilish</button>`);
+  const tb=main.querySelector('.gym-toolbar');if(tb)tb.before(card);else main.prepend(card);
+ }
+ if(view==='gyAdmin'&&gySaasScreen==='detail'&&gySaasContext.mode==='super'){
+  const c=gySaasCompany(gySaasSelected);if(c){
+   const lead=c.id!=='main'&&!c.leaderTelegramId;
+   const card=gyInvCard(lead?'Rahbar hali ulanmagan':'Havola bilan taklif qilish',lead?'Rahbarga havola yuboring — bosib kirsa, ishxona unga biriktiriladi.':'Xodim havolani bosib o‘zi qo‘shiladi — ID kerak emas.',
+    (lead?`<button type="button" class="btn primary" data-gy-inv="leader" data-cid="${esc(c.id)}">${ic('user','small')} Rahbarni taklif qilish</button>`:'')+`<button type="button" class="btn ${lead?'outline':'primary'}" data-gy-inv="worker" data-cid="${esc(c.id)}">${ic('plus','small')} Xodim taklif qilish</button>`);
+   main.prepend(card);
+  }
+ }
+ if(view==='dashboard'&&window.__gyHome?.showBanner()){
+  const old=window.__gyHome.status()==='old';
+  const el=document.createElement('div');el.className='gyhome-banner';el.dataset.gyHomeBanner='1';
+  el.innerHTML=`<img src="apple-touch-icon.png" alt=""><div class="gyinv-copy"><strong>Telefon ekraniga qo‘shing</strong><small>${old?'Buning uchun Telegramni yangilang.':'Botga kirmasdan, belgini bosib ochasiz.'}</small></div><button type="button" class="btn primary" data-gy-home="add">Qo‘shish</button><button type="button" class="gyhome-x" data-gy-home="hide" aria-label="Yopish">${ic('close','small')}</button>`;
+  main.prepend(el);
+ }
+}
+window.__gyHomeRefresh=()=>{try{gyInvInject()}catch(e){}};
+const gyInvOrigRender=render;
+render=function(){gyInvOrigRender.apply(this,arguments);try{gyInvInject()}catch(e){console.warn(e)}};
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-gy-inv]');if(b){e.preventDefault();window.__gyInviteOpen?.({kind:b.dataset.gyInv,companyId:b.dataset.cid||'main'});return}
+ const h=e.target.closest('[data-gy-home]');if(h){e.preventDefault();if(h.dataset.gyHome==='add')window.__gyHome?.add();else{window.__gyHome?.hide();h.closest('[data-gy-home-banner]')?.remove()}}
+});
+(()=>{const st=document.createElement('style');st.id='gy-invite-style';st.textContent=`
+.gyinv-card{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px;margin:0 0 14px;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
+.gyinv-card .crmx-tile{background:var(--blue-lt);color:var(--blue)}
+.gyinv-copy{flex:1;min-width:0;display:grid;gap:3px}.gyinv-copy strong{font-size:.95rem}.gyinv-copy small{color:var(--muted);font-size:.8rem;line-height:1.35}
+.gyinv-btns{display:flex;gap:8px;width:100%}.gyinv-btns .btn{flex:1;min-height:46px;justify-content:center}
+.gyhome-banner{display:flex;align-items:center;gap:12px;padding:12px;margin:0 0 14px;border-radius:18px;background:var(--blue-lt);border:1px solid var(--line)}
+.gyhome-banner img{width:44px;height:44px;border-radius:12px;flex:none}
+.gyhome-banner .btn{min-height:40px;padding:0 14px;flex:none}
+.gyhome-x{width:32px;height:32px;flex:none;border:0;border-radius:10px;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer}
+`;document.head.append(st)})();
+/* Eski "Taklif havolasi → Nusxalash": rahbar hali ulanmagan bo‘lsa, so‘rovsiz bir martalik rahbar havolasini ochadi */
+document.addEventListener('click',e=>{const b=e.target.closest('[data-gysaas=copyInvite]');if(!b||gySaasContext.mode!=='super')return;const c=gySaasCompany(b.dataset.id||gySaasSelected);if(c&&c.id!=='main'&&!c.leaderTelegramId){e.preventDefault();e.stopImmediatePropagation();window.__gyInviteOpen?.({kind:'leader',companyId:c.id})}},true);
 
 })();
 </script>
