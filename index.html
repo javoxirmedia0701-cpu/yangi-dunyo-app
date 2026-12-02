@@ -5256,7 +5256,7 @@ icons.users='<circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path 
 function ic(name,cls=''){return `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${icons[name]||icons.info}</svg>`}
 function esc(v){return String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]))}
 const money=n=>Math.round(Number(n)||0).toLocaleString('uz-UZ').replace(/,/g,' ');const sum=o=>o.items.reduce((a,it)=>a+it.qty,0);const measures=o=>o.items.reduce((a,it)=>a+(it.measurements||[]).length,0);
-function itemTotal(it){if((it.unit||(it.category==='Gilam'?'m²':'dona'))==='m²')return (it.measurements||[]).reduce((s,m)=>s+(Number(m.w)||0)*(Number(m.h)||0)*(Number(m.price)||Number(it.price)),0);const m=Array.isArray(it.measurements)?it.measurements:[];return m.reduce((s,row)=>s+(Number(row.price)||Number(it.price)||0),0)+Math.max(0,(Number(it.qty)||0)-m.length)*(Number(it.price)||0)}
+function itemTotal(it){if(it.category==='Parda')return (it.measurements||[]).reduce((s,m)=>s+(Number(m.kg)||0)*(Number(m.price)||Number(it.price)||0),0);if((it.unit||(it.category==='Gilam'?'m²':'dona'))==='m²')return (it.measurements||[]).reduce((s,m)=>s+(Number(m.w)||0)*(Number(m.h)||0)*(Number(m.price)||Number(it.price)),0);const m=Array.isArray(it.measurements)?it.measurements:[];return m.reduce((s,row)=>s+(Number(row.price)||Number(it.price)||0),0)+Math.max(0,(Number(it.qty)||0)-m.length)*(Number(it.price)||0)}
 function orderTotal(o){return o.items.reduce((a,i)=>a+itemTotal(i),0)}
 function fullMeasured(o){return sum(o)>0&&measures(o)>=sum(o)}
 function mkItem(category,price,qty,mm=[],subtype=null){return {uid:uuid(),category,subtype:subtype||itemTypes[category]?.[0]||'',price,qty,measurements:mm}}
@@ -5553,7 +5553,7 @@ function gyTraceEvents(o){
  const grouped=new Map();
  (o.items||[]).forEach(it=>(it.measurements||[]).forEach(m=>{
   const category=String(it.category||'Buyum');
-  const size=category==='Ko‘rpacha'&&Number(m.meter||m.h)>0?`${m.meter||m.h} m`:Number(m.w)>0&&Number(m.h)>0?`${m.w} × ${m.h} m`:'';
+  const size=category==='Parda'&&Number(m.kg)>0?`${m.kg} kg`:category==='Ko‘rpacha'&&Number(m.meter||m.h)>0?`${m.meter||m.h} m`:Number(m.w)>0&&Number(m.h)>0?`${m.w} × ${m.h} m`:'';
   const identity=category+(size?' · '+size:'');
   const all=Array.isArray(m.history)?m.history:[];
   const historicalMeasure=all.some(h=>h?.action==='measure');
@@ -5604,7 +5604,7 @@ function gyItemHistoryMarkup(o,allowPack=false){
  const rows=(o.items||[]).flatMap((it,i)=>(it.measurements||[]).map((m,j)=>({it,m,i,j})));
  if(!rows.length)return '<p class="gy-item-ledger-empty">Buyum o‘lchamlari hali kiritilmagan.</p>';
  return `<details class="gy-item-ledger"><summary>Buyumlar va saqlangan ma’lumotlar · ${rows.length} ta ${ic('chevron-down','small')}</summary><div class="gy-item-ledger-body">${rows.map(({it,m,i,j})=>{
-  const dims=Number(m.w)>0&&Number(m.h)>0?`${m.w} × ${m.h} m`:`${j+1}-buyum`;
+  const dims=it.category==='Parda'&&Number(m.kg)>0?`${m.kg} kg`:Number(m.w)>0&&Number(m.h)>0?`${m.w} × ${m.h} m`:`${j+1}-buyum`;
   const dry=m.dryingStatus==='dry'?'Qurigan':m.dryingStatus==='wet'?'Qurimagan':'Quritish holati belgilanmagan';
   const conditions=(m.dryingConditions||[]).map(x=>gyDryConditionLabel(x));
   const history=(m.history||[]).slice(-8).map(h=>`<div class="gy-item-event">${esc(stageNames[h.stage]||h.stage)} · ${esc(h.action==='status'?(h.value==='dry'?'Qurigan':h.value==='wet'?'Qurimagan':h.value):h.action==='pack'?(h.value?'Qadoqlandi':'Qadoq ochildi'):h.action==='stage'?'Bosqichga o‘tdi':h.action)}${h.at?` <small>${esc(new Date(h.at).toLocaleString('uz-UZ'))}</small>`:''}</div>`).join('');
@@ -6232,8 +6232,8 @@ function receivedDetailView(o){
  const phone=String(o.phone||'').includes('*')||dialPhone.replace(/\D/g,'').length<9?`<span class="gyd-phone">${phoneText}</span>`:`<a class="gyd-phone" href="tel:${esc(dialPhone)}">${phoneText}</a>`;
  const itemEntries=(o.items||[]).map(it=>{
   const count=Number(it.qty)||0;
-  const measures=(it.measurements||[]).map(m=>`${m.w} × ${m.h} m`).join('; ');
-  const unit=it.category==='Gilam'?'so‘m/m²':'so‘m/dona';
+  const measures=(it.measurements||[]).map(m=>it.category==='Parda'?`${m.kg||0} kg`:`${m.w} × ${m.h} m`).join('; ');
+  const unit=it.category==='Gilam'?'so‘m/m²':it.category==='Parda'?'so‘m/kg':'so‘m/dona';
   const price=Number(it.price)>0?`${money(it.price)} ${unit}`:'Narx belgilanmagan';
   return {name:`${it.category}${typeLabel(it)?' · '+typeLabel(it):''}`,qty:count,price,measures:measures||'O‘lcham kutilmoqda'};
  });
@@ -6266,10 +6266,10 @@ function gyReadyOrganizedDetails(o){
  const location=o.location?`${Number(o.location.lat).toFixed(5)}, ${Number(o.location.lng).toFixed(5)}`:'Olinmagan';
  const row=(label,val)=>`<span>${esc(label)}</span><strong>${esc(val)}</strong>`;
  const itemCards=records.map(({it,m},n)=>{
-  const unit=it.unit||(it.category==='Gilam'?'m²':'dona');
-  const dims=Number(m.w)>0&&Number(m.h)>0?`${m.w} × ${m.h} m`:(Number(m.w)>0?`${m.w} m`:'O‘lcham ko‘rsatilmagan');
+  const unit=it.category==='Parda'?'kg':it.unit||(it.category==='Gilam'?'m²':'dona');
+  const dims=it.category==='Parda'&&Number(m.kg)>0?`${m.kg} kg`:Number(m.w)>0&&Number(m.h)>0?`${m.w} × ${m.h} m`:(Number(m.w)>0?`${m.w} m`:'O‘lcham ko‘rsatilmagan');
   const price=Number(m.price??it.price)||0;
-  const itemSum=unit==='m²'?(Number(m.w)||0)*(Number(m.h)||0)*price:price;
+  const itemSum=unit==='kg'?(Number(m.kg)||0)*price:unit==='m²'?(Number(m.w)||0)*(Number(m.h)||0)*price:price;
   const conditionTags=(m.dryingConditions||[]).map(c=>`<span class="gy-rd-tag" data-condition="${esc(c)}">${esc(gyDryConditionLabel(c))}</span>`).join('');
   const faults=Array.isArray(m.issues)?m.issues.map(gylFaultLabel).join(' · '):'';
   const ev=(m.history||[]).slice(-8).map(e=>`<div class="gy-item-event">${esc(stageNames[e.stage]||e.stage)} · ${esc(e.action==='status'?(e.value==='dry'?'Qurigan':e.value==='wet'?'Qurimagan':e.value):e.action==='stage'?'Bosqichga o‘tdi':e.action)}${e.at?` <small>${esc(new Date(e.at).toLocaleString('uz-UZ'))}</small>`:''}</div>`).join('');
@@ -6307,7 +6307,7 @@ function gyReadyOrganizedDetails(o){
  const map=o.location?`<a class="btn secondary sm" href="https://www.google.com/maps?q=${encodeURIComponent(o.location.lat+','+o.location.lng)}" target="_blank" rel="noopener noreferrer">${ic('map','small')} Xaritada ko‘rish</a>`:'';
  return `<div class="gy-ready-detail"><section class="gy-rd-section"><div class="gy-rd-head">Mijoz ma’lumotlari</div><div class="gy-rd-address">${esc(o.address)}</div><div class="gy-rd-phone">${esc(o.phone)}${o.extraPhone?' · '+esc(o.extraPhone):''}</div></section><section class="gy-rd-section"><div class="gy-rd-head"><span>Buyumlar va quritish holati</span><span class="gy-rd-sub">${totalItems} ta</span></div><div class="gy-rd-list" style="margin-top:12px">${itemCards||'<p class="muted">Buyum o‘lchamlari kiritilmagan.</p>'}${extras}</div></section><section class="gy-rd-section"><div class="gy-rd-head">Buyurtma hisobi</div>${summaryTable}<div class="gy-rd-summary-price"><span>Umumiy narx</span><strong class="gy-rd-total">${fullMeasured(o)?money(orderTotal(o))+' so‘m':'O‘lchovdan keyin aniqlanadi'}</strong></div>${o.stage!=='delivery'&&o.location?`<div class="gy-rd-summary-location">${row('Lokatsiya',location)}</div>`:''}${o.stage==='delivery'?'':map}</section>${o.stage==='debt'?`<section class="gy-rd-section gy-debt-note-section"><div class="gy-rd-head">Izoh</div><div class="field gy-debt-note-field"><label for="gyDmOrderNote">Buyurtma bo‘yicha izoh</label><textarea id="gyDmOrderNote" rows="3" maxlength="1200" placeholder="Izoh..." inputmode="text">${esc(o.note||'')}</textarea></div>${btn('gyDebtSaveNote','Izohni saqlash','check','outline',`data-id="${esc(o.id)}"`)}</section>`:(o.note?`<section class="gy-rd-section"><div class="gy-rd-head">Izoh</div><div class="gy-rd-phone">${esc(o.note)}</div></section>`:'')}${o.stage==='debt'?gyDebtContactActionsInDetails(o):''}</div>`;
 }
-function fullDetails(o,extra=true){const s=orderTotal(o);return `<dl style="margin:0">${kv('Gilam soni',o.items.filter(i=>i.category==='Gilam').reduce((n,i)=>n+i.qty,0)+' ta')}${kv('Razmerlari',o.items.flatMap(it=>(it.measurements||[]).map(m=>`${it.category} · ${typeLabel(it)}: ${m.w} × ${m.h} m`)).join(', ')||'Yuvish vaqtida kiritiladi')}${kv('Turi',o.items.map(i=>`${i.category} · ${typeLabel(i)} · ${i.price?money(i.price)+' so‘m':'Narx belgilanmagan'} ×${i.qty}`).join(', ')||'—')}${kv('Mijoz manzili',o.address)}${kv('Raqami',o.phone)}${kv('Umumiy narxi',fullMeasured(o)?money(s)+' so‘m':'O‘lchovdan keyin aniqlanadi')}${kv('Lokatsiya',o.location?`${Number(o.location.lat).toFixed(5)}, ${Number(o.location.lng).toFixed(5)} (${o.location.accuracy!=null?Math.round(o.location.accuracy)+' m aniqlik':'xaritadan kiritilgan'})`:'Olinmagan')}${extra&&o.extraPhone?kv('Qo‘shimcha raqam',o.extraPhone):''}${extra&&o.note?kv('Izoh',o.note):''}</dl>${o.location?`<a class="btn secondary sm" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps?q=${encodeURIComponent(o.location.lat+','+o.location.lng)}">${ic('map','small')} Xaritada ko‘rish</a>`:''}`}
+function fullDetails(o,extra=true){const s=orderTotal(o);return `<dl style="margin:0">${kv('Gilam soni',o.items.filter(i=>i.category==='Gilam').reduce((n,i)=>n+i.qty,0)+' ta')}${kv('Razmerlari',o.items.flatMap(it=>(it.measurements||[]).map(m=>`${it.category} · ${typeLabel(it)}: ${it.category==='Parda'?(m.kg||0)+' kg':m.w+' × '+m.h+' m'}`)).join(', ')||'Yuvish vaqtida kiritiladi')}${kv('Turi',o.items.map(i=>`${i.category} · ${typeLabel(i)} · ${i.price?money(i.price)+' so‘m':'Narx belgilanmagan'} ×${i.qty}`).join(', ')||'—')}${kv('Mijoz manzili',o.address)}${kv('Raqami',o.phone)}${kv('Umumiy narxi',fullMeasured(o)?money(s)+' so‘m':'O‘lchovdan keyin aniqlanadi')}${kv('Lokatsiya',o.location?`${Number(o.location.lat).toFixed(5)}, ${Number(o.location.lng).toFixed(5)} (${o.location.accuracy!=null?Math.round(o.location.accuracy)+' m aniqlik':'xaritadan kiritilgan'})`:'Olinmagan')}${extra&&o.extraPhone?kv('Qo‘shimcha raqam',o.extraPhone):''}${extra&&o.note?kv('Izoh',o.note):''}</dl>${o.location?`<a class="btn secondary sm" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps?q=${encodeURIComponent(o.location.lat+','+o.location.lng)}">${ic('map','small')} Xaritada ko‘rish</a>`:''}`}
 function kv(k,v){return `<div class="kv"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`}
 function wash(){
   const arr=filtered('received').filter(o=>matches(o,washSearch));
@@ -6440,7 +6440,7 @@ function gyDrySaveConditionChoices(next){try{localStorage.setItem(GY_DRY_CONDITI
 function gyDryConditionSettingsMarkup(){return `<div class="divider" style="margin:22px 0 14px"></div><div class="section-title" style="margin:0 0 7px"><h2>Quritish holatlari</h2></div><p class="ux-settings-helper">Quritish → Batafsil → Holat dropdownidagi tanlovlarni boshqaring. O‘chirilgan tanlovlar oldin saqlangan buyumlar tarixidan o‘chmaydi.</p><div class="gys-fault-chips">${GY_DRY_CONDITIONS.map(([id,label])=>`<span class="gys-fault-chip">${esc(label)}<button type="button" data-action="gyDryRemoveConditionChoice" data-condition-id="${esc(id)}" aria-label="${esc(label)} holatini o‘chirish" title="O‘chirish">${ic('close','small')}</button></span>`).join('')||'<span class="small-text muted">Hozir tanlovlar mavjud emas.</span>'}</div><div class="gys-fault-add"><div class="field"><label for="gysDryNewCondition">Yangi quritish holati</label><input id="gysDryNewCondition" maxlength="40" placeholder="Masalan: Qayta quritish kerak" autocomplete="off" inputmode="text"></div><button class="btn primary" type="button" data-action="gyDryAddConditionChoice">${ic('plus','small')} Qo‘shish</button></div>`}
 
 function gyDryConditionMarkup(keys){return (Array.isArray(keys)?keys:[]).map(k=>`<span class="gydry-color-condition gydry-color-${/^[a-zA-Z0-9_-]{1,80}$/.test(k)?k:'custom'}">${esc(gyDryConditionLabel(k))}</span>`).join('<span class="gydry-color-sep"> · </span>');}
-function gyDryRecordList(o){const rows=[];(o.items||[]).forEach((it,ii)=>{const arr=Array.isArray(it.measurements)?it.measurements:[];const n=Math.max(Number(it.qty)||0,arr.length);for(let j=0;j<n;j++){const m=arr[j]||null;const subtype=m?.subtype||typeLabel(it);rows.push({key:m?.recordId||`${ii}_${j}`,measure:m,title:`${it.category}${subtype&&subtype!=='Turi belgilanmagan'?' · '+subtype:''}`,size:it.category==='Ko‘rpacha'&&Number(m?.meter||m?.h)>0?`${m.meter||m.h} m`:m&&Number(m.w)>0&&Number(m.h)>0?`${m.w} × ${m.h} m`:(it.category==='Adyol'?`${j+1}-dona`:`${j+1}-buyum · o‘lcham belgilanmagan`),price:m?.price??it.price??0,photo:m?.photo||'',issues:Array.isArray(m?.issues)?m.issues:[],issueNote:m?.issueNote||''});}});return rows;}
+function gyDryRecordList(o){const rows=[];(o.items||[]).forEach((it,ii)=>{const arr=Array.isArray(it.measurements)?it.measurements:[];const n=Math.max(Number(it.qty)||0,arr.length);for(let j=0;j<n;j++){const m=arr[j]||null;const subtype=m?.subtype||typeLabel(it);rows.push({key:m?.recordId||`${ii}_${j}`,measure:m,title:`${it.category}${subtype&&subtype!=='Turi belgilanmagan'?' · '+subtype:''}`,size:it.category==='Parda'&&Number(m?.kg)>0?`${m.kg} kg`:it.category==='Ko‘rpacha'&&Number(m?.meter||m?.h)>0?`${m.meter||m.h} m`:m&&Number(m.w)>0&&Number(m.h)>0?`${m.w} × ${m.h} m`:(it.category==='Adyol'?`${j+1}-dona`:`${j+1}-buyum · o‘lcham belgilanmagan`),price:m?.price??it.price??0,photo:m?.photo||'',issues:Array.isArray(m?.issues)?m.issues:[],issueNote:m?.issueNote||''});}});return rows;}
 function gyDryElapsed(o){const stamp=Number(o.dryingStartedAt)||Math.max(0,...(o.items||[]).flatMap(it=>(it.measurements||[]).map(m=>Date.parse(m.date)||0)));if(!stamp)return 'Vaqt qayd etilmagan';const diff=Math.max(0,Date.now()-stamp),hours=Math.floor(diff/3600000),mins=Math.floor(diff%3600000/60000);return `${hours?hours+' soat ':''}${mins} daqiqa`;}
 function gyDryCard(o){gyEnsureItemHistory(o);const rows=gyDryRecordList(o),records=Object.fromEntries(gyDryRecordList(o).map(r=>[r.key,r.measure?.dryingStatus||''])),dry=rows.filter(x=>records[x.key]==='dry').length,wet=rows.filter(x=>records[x.key]!=='dry').length;
 const conditions=Array.isArray(o.dryingConditions)?o.dryingConditions:[];
@@ -6604,7 +6604,7 @@ function chatEmbeddedHtml(){const html=new TextDecoder().decode(Uint8Array.from(
 function chatPage(){return `<iframe id="internalChatFrame" class="gy-chat-embedded" title="Xodimlar ichki chati" aria-label="Ichki chat" referrerpolicy="no-referrer" loading="eager"></iframe>`}
 function chatEmbeddedOrders(){return orders.map(o=>({
  id:String(o.id),address:String(o.address||''),phone:String(o.phone||''),status:stageNames[o.stage]||String(o.stage||''),
- demo:!!o.demoSample,items:(o.items||[]).map(it=>({name:String(it.category||'')+(it.subtype?' · '+it.subtype:''),count:Number(it.qty)||0,size:(it.measurements||[]).map(m=>`${m.w} × ${m.h} m`).join('; ')||'O‘lcham kiritilmagan'})),issue:'—'
+ demo:!!o.demoSample,items:(o.items||[]).map(it=>({name:String(it.category||'')+(it.subtype?' · '+it.subtype:''),count:Number(it.qty)||0,size:(it.measurements||[]).map(m=>it.category==='Parda'?`${m.kg||0} kg`:`${m.w} × ${m.h} m`).join('; ')||'O‘lcham kiritilmagan'})),issue:'—'
  }))}
 function chatEmbeddedStaff(){
  const people=[];const usedNames=new Set();
@@ -8255,7 +8255,7 @@ function buyumDetailedEditor(part='all'){
 }
 function gyrItemDimensions(it){
  const m=Array.isArray(it.measurements)?it.measurements:[];
- return m.length?m.map(x=>it.category==='Ko‘rpacha'?`${x.meter||x.h} m`:`${x.w} × ${x.h} m`).join(' · '):'O‘lcham kiritilmagan';
+ return m.length?m.map(x=>it.category==='Parda'?`${x.kg||0} kg`:it.category==='Ko‘rpacha'?`${x.meter||x.h} m`:`${x.w} × ${x.h} m`).join(' · '):'O‘lcham kiritilmagan';
 }
 const gyrIssueMap={tear:'Yirtiq',stain:'Dog‘',fade:'Rang o‘zgarishi',fringe:'Tuk / chet qismi',other:'Boshqa'};
 function gyrIssueLabel(key){return (typeof gylFaultLabel==='function'?gylFaultLabel(key):null)||gyrIssueMap[key]||key}
@@ -8427,7 +8427,7 @@ function gylEditMeasureMarkup(o){
  const choices=[...new Set([Number(m.price),...gylPriceChoices(item,m.subtype||item.subtype)].filter(v=>Number.isFinite(v)&&v>0))].sort((a,b)=>a-b);
  const issues=Array.isArray(m.issues)?m.issues:[],labels=[...gylConditions,...GYL_DEFAULT_CONDITIONS.filter(([key])=>issues.includes(key)&&!gylConditions.some(([id])=>id===key)),...issues.filter(key=>![...gylConditions,...GYL_DEFAULT_CONDITIONS].some(([id])=>id===key)).map(key=>[key,key])];
  const maxCount=Math.max(1,Number(item.qty)-item.measurements.length+records.length);
- const content=`<div class="gyl-edit-form"><div class="info-strip">${ic('edit')}Saqlangan ${records.length} ta yozuvni tahrirlash. O‘zgarishlar faqat shu guruhga tatbiq etiladi.</div><div class="field"><label>Buyum</label><input value="${esc(item.category)}" readonly inputmode="text"></div>${item.category==='Ko‘rpacha'?`<div class="field"><label for="gylEditMeter">Metri (m)</label><input id="gylEditMeter" type="number" inputmode="decimal" min="0.01" max="99.99" step="0.01" value="${esc(m.meter||m.h||'')}"></div>`:item.category==='Adyol'?'':`<div class="gyl-two"><div class="field"><label for="gylEditW">Eni (m)</label><input id="gylEditW" type="number" inputmode="decimal" min="0.01" max="99.99" step="0.01" value="${esc(m.w)}"></div><div class="field"><label for="gylEditH">Bo‘yi (m)</label><input id="gylEditH" type="number" inputmode="decimal" min="0.01" max="99.99" step="0.01" value="${esc(m.h)}"></div></div>`}<div class="gyl-two"><div class="field"><label for="gylEditSubtype">Buyum turi</label><select id="gylEditSubtype">${types.map(t=>`<option value="${esc(t)}" ${t===(m.subtype||item.subtype||typeLabel(item))?'selected':''}>${esc(t)}</option>`).join('')}</select></div><div class="field"><label for="gylEditPrice">Narxi</label><select id="gylEditPrice">${choices.map(v=>`<option value="${v}" ${Number(m.price)===v?'selected':''}>${money(v)} so‘m</option>`).join('')}</select></div></div><div class="field"><label for="gylEditCount">Soni (maksimum ${maxCount} ta)</label><input id="gylEditCount" type="number" min="1" max="${maxCount}" step="1" inputmode="numeric" value="${records.length}"></div><div class="field"><label>Buyum holati</label><div class="gyl-issues">${labels.map(([key,label])=>`<label class="gyl-issue"><input type="checkbox" data-gyl-edit-issue="${key}" ${issues.includes(key)?'checked':''}><span>${label}</span></label>`).join('')}</div></div><div class="field"><label for="gylEditNote">Izoh</label><textarea id="gylEditNote" rows="2" maxlength="500" placeholder="Ixtiyoriy izoh" inputmode="text">${esc(m.issueNote||'')}</textarea></div>${m.photo?`<div class="gyl-edit-photo"><img src="${esc(m.photo)}" alt="Buyum rasmi"><span class="small-text muted">Saqlangan rasm o‘zgartirilmaydi</span></div>`:''}<button type="button" class="gyl-edit-danger" data-action="gylDeleteEditedGroup" data-id="${esc(o.id)}">${ic('trash','small')} O‘chirish</button></div>`;
+ const content=`<div class="gyl-edit-form"><div class="info-strip">${ic('edit')}Saqlangan ${records.length} ta yozuvni tahrirlash. O‘zgarishlar faqat shu guruhga tatbiq etiladi.</div><div class="field"><label>Buyum</label><input value="${esc(item.category)}" readonly inputmode="text"></div>${item.category==='Parda'?`<div class="field"><label for="gylEditKg">Kilosi (kg)</label><input id="gylEditKg" type="number" inputmode="decimal" min="0.1" max="999" step="0.1" value="${esc(m.kg||'')}"></div>`:item.category==='Ko‘rpacha'?`<div class="field"><label for="gylEditMeter">Metri (m)</label><input id="gylEditMeter" type="number" inputmode="decimal" min="0.01" max="99.99" step="0.01" value="${esc(m.meter||m.h||'')}"></div>`:item.category==='Adyol'?'':`<div class="gyl-two"><div class="field"><label for="gylEditW">Eni (m)</label><input id="gylEditW" type="number" inputmode="decimal" min="0.01" max="99.99" step="0.01" value="${esc(m.w)}"></div><div class="field"><label for="gylEditH">Bo‘yi (m)</label><input id="gylEditH" type="number" inputmode="decimal" min="0.01" max="99.99" step="0.01" value="${esc(m.h)}"></div></div>`}<div class="gyl-two"><div class="field"><label for="gylEditSubtype">Buyum turi</label><select id="gylEditSubtype">${types.map(t=>`<option value="${esc(t)}" ${t===(m.subtype||item.subtype||typeLabel(item))?'selected':''}>${esc(t)}</option>`).join('')}</select></div><div class="field"><label for="gylEditPrice">Narxi</label><select id="gylEditPrice">${choices.map(v=>`<option value="${v}" ${Number(m.price)===v?'selected':''}>${money(v)} so‘m</option>`).join('')}</select></div></div><div class="field"><label for="gylEditCount">Soni (maksimum ${maxCount} ta)</label><input id="gylEditCount" type="number" min="1" max="${maxCount}" step="1" inputmode="numeric" value="${records.length}"></div><div class="field"><label>Buyum holati</label><div class="gyl-issues">${labels.map(([key,label])=>`<label class="gyl-issue"><input type="checkbox" data-gyl-edit-issue="${key}" ${issues.includes(key)?'checked':''}><span>${label}</span></label>`).join('')}</div></div><div class="field"><label for="gylEditNote">Izoh</label><textarea id="gylEditNote" rows="2" maxlength="500" placeholder="Ixtiyoriy izoh" inputmode="text">${esc(m.issueNote||'')}</textarea></div>${m.photo?`<div class="gyl-edit-photo"><img src="${esc(m.photo)}" alt="Buyum rasmi"><span class="small-text muted">Saqlangan rasm o‘zgartirilmaydi</span></div>`:''}<button type="button" class="gyl-edit-danger" data-action="gylDeleteEditedGroup" data-id="${esc(o.id)}">${ic('trash','small')} O‘chirish</button></div>`;
  return sheet('O‘lchamni tahrirlash',o.address,content,`<button type="button" class="btn outline" data-action="gylBackToLedger" data-id="${esc(o.id)}">Bekor qilish</button><button type="button" class="btn primary" data-action="gylSaveEditedGroup" data-id="${esc(o.id)}">${ic('check','small')} Saqlash</button>`);
 }
 function gylConditionClose(){const root=document.getElementById('gyl-condition-root');if(root)root.innerHTML='';if(modal)modal.conditionSheetDraft=null;}
@@ -8463,8 +8463,8 @@ function gylRenderLedger(o,current,pending,total,completed,percentage){
  const issuesEditor=`<button type="button" class="gyl-condition-trigger gyl-note-icon-button" data-action="gylOpenCondition" data-id="${esc(o.id)}" aria-haspopup="dialog" aria-label="Izoh qo‘shish" title="Izoh">${modal.measureIssueNote?'<span class="gyl-note-icon-indicator" aria-label="Izoh mavjud"></span>':''}</button>`;
  const qtySelect=pending.length?`<select id="gymMeasureItem" class="${modal.measureTouched?.item?'':'gyl-pristine'}" aria-label="Buyumni tanlash">${pending.map(it=>`<option value="${esc(it.uid)}" ${it.uid===current.uid?'selected':''}>${esc(it.category)} · ${it.qty-(it.measurements||[]).length} ta qoldi</option>`).join('')}</select>`:'<div class="gyl-done">Barcha buyumlar qayd etildi.</div>';
  const editor=pending.length?`<div class="gyl-editor"><div class="gyl-editor-name">Yangi o‘lcham</div><div class="gyl-buyum-count"><div class="field"><label for="gymMeasureItem">Buyum</label>${qtySelect}</div><div class="field"><label for="gymMeasureCount">Soni</label><div class="gym-batch-controls"><button type="button" data-action="gymCountMinus" aria-label="Soni kamaytirish">−</button><input id="gymMeasureCount" inputmode="numeric" type="number" min="1" max="${remaining}" step="1" value="${modal.measureCount||1}" aria-label="Bir xil o‘lchamdagi soni"><button type="button" data-action="gymCountPlus" aria-label="Soni oshirish">+</button></div></div></div>
- <div class="gyl-two"><div class="field"><label for="gylSubtype">Buyum turi</label><select id="gylSubtype" class="${modal.measureTouched?.subtype?'':'gyl-pristine'}">${types.map(t=>`<option value="${esc(t)}" ${t===selectedSubtype?'selected':''}>${esc(t)}</option>`).join('')||`<option value="">${esc(current.category)}</option>`}</select></div><div class="field"><label for="measurePriceSelect">Narxi · ${esc(current.unit|| (current.category==='Gilam'?'m²':'dona'))}</label><select id="measurePriceSelect" class="${modal.measureTouched?.price?'':'gyl-pristine'}">${priceOptions.map(v=>`<option value="${v}" ${v===chosenPrice?'selected':''}>${money(v)} so‘m</option>`).join('')}</select></div></div>
- ${current.category==='Ko‘rpacha'?`<div class="field"><label for="measureMeter">Metri (m)</label><input id="measureMeter" inputmode="decimal" type="number" step="0.01" min="0.01" max="99.99" placeholder="Masalan: 2,5" value="${esc(modal.measureH||'')}" enterkeyhint="done"></div>`:current.category==='Adyol'?'':`<div class="gyl-two"><div class="field"><label for="measureW">Eni (m)</label><input id="measureW" inputmode="decimal" type="number" step="0.01" min="0.01" placeholder="3.0" value="${esc(modal.measureW||'')}" enterkeyhint="next"></div><div class="field"><label for="measureH">Bo‘yi (m)</label><input id="measureH" inputmode="decimal" type="number" step="0.01" min="0.01" placeholder="2.0" value="${esc(modal.measureH||'')}" enterkeyhint="done"></div></div>`}
+ <div class="gyl-two"><div class="field"><label for="gylSubtype">Buyum turi</label><select id="gylSubtype" class="${modal.measureTouched?.subtype?'':'gyl-pristine'}">${types.map(t=>`<option value="${esc(t)}" ${t===selectedSubtype?'selected':''}>${esc(t)}</option>`).join('')||`<option value="">${esc(current.category)}</option>`}</select></div><div class="field"><label for="measurePriceSelect">Narxi · ${esc(current.category==='Parda'?'1 kg':(current.unit|| (current.category==='Gilam'?'m²':'dona')))}</label><select id="measurePriceSelect" class="${modal.measureTouched?.price?'':'gyl-pristine'}">${priceOptions.map(v=>`<option value="${v}" ${v===chosenPrice?'selected':''}>${money(v)} so‘m</option>`).join('')}</select></div></div>
+ ${current.category==='Parda'?`<div class="field"><label for="measureKg">Kilosi (kg)</label><input id="measureKg" inputmode="decimal" type="number" step="0.1" min="0.1" max="999" placeholder="Masalan: 3,5" value="${esc(modal.measureH||'')}" enterkeyhint="done"></div>`:current.category==='Ko‘rpacha'?`<div class="field"><label for="measureMeter">Metri (m)</label><input id="measureMeter" inputmode="decimal" type="number" step="0.01" min="0.01" max="99.99" placeholder="Masalan: 2,5" value="${esc(modal.measureH||'')}" enterkeyhint="done"></div>`:current.category==='Adyol'?'':`<div class="gyl-two"><div class="field"><label for="measureW">Eni (m)</label><input id="measureW" inputmode="decimal" type="number" step="0.01" min="0.01" placeholder="3.0" value="${esc(modal.measureW||'')}" enterkeyhint="next"></div><div class="field"><label for="measureH">Bo‘yi (m)</label><input id="measureH" inputmode="decimal" type="number" step="0.01" min="0.01" placeholder="2.0" value="${esc(modal.measureH||'')}" enterkeyhint="done"></div></div>`}
 
  ${gylQuickMarkup(current,selectedSubtype)}
  <div class="gyl-media-condition-row"><div class="gyl-photo-actions"><label title="Kamera" aria-label="Kamera orqali rasmga olish" for="gymMeasureCamera"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4H9.5L7.4 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3.4L14.5 4Z"/><circle cx="12" cy="13.5" r="3.2"/></svg><input type="file" id="gymMeasureCamera" accept="image/*" capture="environment"></label><label title="Galereya" aria-label="Galereyadan rasm tanlash" for="gymMeasureGallery"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3.5 17 5.5-5.5 4.3 4.3 2.8-2.8 4.4 4.4"/></svg><input type="file" id="gymMeasureGallery" accept="image/*"></label></div>${issuesEditor}</div></div>`:`<div class="gyl-done">${ic('check','small')} Barcha buyumlar yuvildi. Ro‘yxatni tekshirib, «Tugatish»ni bosing.</div>`;
@@ -9235,14 +9235,14 @@ case 'saveDetailNote':{if(!o||o.stage!=='received'||modal?.type!=='orderDetails'
 }case 'gylSaveEditedGroup':{
  if(!o||modal?.type!=='measure'||!modal.editGroup)break;
  const item=o.items.find(x=>x.uid===modal.editGroup.uid),recs=gylFindGroupRecords(item,modal.editGroup.batch);if(!recs.length)break;
- const w=Number(document.getElementById('gylEditW')?.value),h=Number((document.getElementById('gylEditMeter')||document.getElementById('gylEditH'))?.value),p=Number(document.getElementById('gylEditPrice')?.value),qty=Number(document.getElementById('gylEditCount')?.value);
+ const w=Number(document.getElementById('gylEditW')?.value),h=Number((document.getElementById('gylEditKg')||document.getElementById('gylEditMeter')||document.getElementById('gylEditH'))?.value),p=Number(document.getElementById('gylEditPrice')?.value),qty=Number(document.getElementById('gylEditCount')?.value);
  const st=document.getElementById('gylEditSubtype')?.value||'';
  const issues=[...document.querySelectorAll('[data-gyl-edit-issue]:checked')].map(x=>x.dataset.gylEditIssue),note=(document.getElementById('gylEditNote')?.value||'').trim().slice(0,500);
  const maxCount=Number(item.qty)-item.measurements.length+recs.length;
- if((item.category==='Ko‘rpacha'&&!(h>0&&h<100))||(item.category!=='Ko‘rpacha'&&item.category!=='Adyol'&&!(w>0&&h>0&&w<100&&h<100))||!(p>0)||!Number.isSafeInteger(qty)||qty<1||qty>maxCount){notify('O‘lcham, narx va sonini tekshiring','error');break;}
+ if((item.category==='Parda'&&!(h>0&&h<1000))||(item.category==='Ko‘rpacha'&&!(h>0&&h<100))||(item.category!=='Ko‘rpacha'&&item.category!=='Adyol'&&item.category!=='Parda'&&!(w>0&&h>0&&w<100&&h<100))||!(p>0)||!Number.isSafeInteger(qty)||qty<1||qty>maxCount){notify('O‘lcham, narx va sonini tekshiring','error');break;}
  const old=[...item.measurements],idxs=new Set(recs.map(x=>x.index));const first=recs[0].record;
  const batchId=String(modal.editGroup.batch).startsWith('old-')?uuid():modal.editGroup.batch;
- const updated=Array.from({length:qty},()=>({...first,w:item.category==='Ko‘rpacha'||item.category==='Adyol'?0:w,h:item.category==='Adyol'?0:h,...(item.category==='Ko‘rpacha'?{meter:h}:{}),price:p,subtype:st,issues:[...issues],issueNote:note,batchId}));
+ const updated=Array.from({length:qty},()=>({...first,w:item.category==='Ko‘rpacha'||item.category==='Adyol'||item.category==='Parda'?0:w,h:item.category==='Adyol'||item.category==='Parda'?0:h,...(item.category==='Ko‘rpacha'?{meter:h}:{}),...(item.category==='Parda'?{kg:Math.round(h*10)/10}:{}),price:p,subtype:st,issues:[...issues],issueNote:note,batchId}));
  const insertIndex=Math.min(...idxs);const remaining=old.filter((m,i)=>!idxs.has(i));
  remaining.splice(insertIndex,0,...updated);item.measurements=remaining;
  if(!persist()){item.measurements=old;break}
@@ -9276,20 +9276,20 @@ case 'saveDetailNote':{if(!o||o.stage!=='received'||modal?.type!=='orderDetails'
  gylSyncDraft();renderModal();render();notify('Yozuv o‘chirildi','success');break}
 case 'saveMeasure':{
  if(!o||modal?.type!=='measure')break;
- const w=Number(document.querySelector('#measureW')?.value),h=Number((document.querySelector('#measureMeter')||document.querySelector('#measureH'))?.value),p=Number(document.querySelector('#measurePriceSelect')?.value);
+ const w=Number(document.querySelector('#measureW')?.value),h=Number((document.querySelector('#measureKg')||document.querySelector('#measureMeter')||document.querySelector('#measureH'))?.value),p=Number(document.querySelector('#measurePriceSelect')?.value);
  const cnt=Number(document.querySelector('#gymMeasureCount')?.value);
  const st=document.querySelector('#gylSubtype')?.value||'';
  const issues=Array.isArray(modal.measureIssues)?[...modal.measureIssues]:[];
  const issueNote=String(modal.measureIssueNote||'').trim().slice(0,500);
  const it=o.items.find(x=>x.uid===modal.itemUid);
  if(it?.category==='Ko‘rpacha'&&!(h>0&&h<100)){notify('Ko‘rpacha metrini to‘g‘ri kiriting','error');break}
- if(it?.category!=='Adyol'&&it?.category!=='Ko‘rpacha'&&!(w>0&&h>0&&w<100&&h<100)){notify('Eni va bo‘yini to‘g‘ri kiriting','error');break}
+ if(it?.category==='Parda'&&!(h>0&&h<1000)){notify('Parda kilosini to‘g‘ri kiriting','error');break}if(it?.category!=='Adyol'&&it?.category!=='Ko‘rpacha'&&it?.category!=='Parda'&&!(w>0&&h>0&&w<100&&h<100)){notify('Eni va bo‘yini to‘g‘ri kiriting','error');break}
  if(!it){notify('Buyum topilmadi','error');break}
  const remaining=Math.max(0,it.qty-it.measurements.length);
  if(!Number.isSafeInteger(cnt)||cnt<1||cnt>remaining){notify('Soni qolgan buyumlardan oshmasin','error');break}
  if(!Number.isFinite(p)||p<=0){notify('Narxni tanlang','error');break}
  const previous=it.measurements.length,when=new Date().toISOString(),batchId=uuid();
- for(let k=0;k<cnt;k++)it.measurements.push({recordId:uuid(),history:[{stage:'wash',action:'measure',value:'O‘lcham va holat kiritildi',at:when}],w:['Adyol','Ko‘rpacha'].includes(it.category)?0:w,h:it.category==='Adyol'?0:h,...(it.category==='Ko‘rpacha'?{meter:h}:{}),price:p,subtype:st,batchId,date:when,...(issues.length?{issues:[...issues]}:{}),...(issueNote?{issueNote}:{}),...(modal.measurePhoto?{photo:modal.measurePhoto}:{})});
+ for(let k=0;k<cnt;k++)it.measurements.push({recordId:uuid(),history:[{stage:'wash',action:'measure',value:'O‘lcham va holat kiritildi',at:when}],w:['Adyol','Ko‘rpacha','Parda'].includes(it.category)?0:w,h:['Adyol','Parda'].includes(it.category)?0:h,...(it.category==='Ko‘rpacha'?{meter:h}:{}),...(it.category==='Parda'?{kg:Math.round(h*10)/10}:{}),price:p,subtype:st,batchId,date:when,...(issues.length?{issues:[...issues]}:{}),...(issueNote?{issueNote}:{}),...(modal.measurePhoto?{photo:modal.measurePhoto}:{})});
  if(!persist()){it.measurements.length=previous;break}
  modal.measureW='';modal.measureH='';modal.measurePhoto='';modal.measureCount=1;modal.measureIssues=[];modal.measureIssueNote='';modal.conditionExpanded=false;modal.measureTouched={};
  const next=o.items.find(x=>(x.measurements||[]).length<x.qty);
@@ -9961,23 +9961,42 @@ function gylLeaflet(){
 }
 function gylTiles(L,map){L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,subdomains:'abcd',attribution:'© OpenStreetMap · © CARTO'}).addTo(map)}
 const GYL_DEFAULT=[40.9983,71.6726]; // Namangan
-/* Joriy joylashuv: avval Telegram LocationManager, bo'lmasa brauzer GPS */
+/* Joriy joylashuv: avval Telegram LocationManager, bo'lmasa brauzer GPS.
+   Bir vaqtda faqat bitta so'rov: keyingi chaqiruvlar o'sha natijani kutadi (Telegram ikkinchi so'rovni rad etadi). */
+const GYL_REQ={busy:false,waiters:[]};
 function gylLocate(cb){
- let done=false;const finish=(v,err)=>{if(done)return;done=true;cb(v,err)};
+ GYL_REQ.waiters.push(cb);if(GYL_REQ.busy)return;GYL_REQ.busy=true;
+ let done=false,timer=null;
+ const finish=(v,err)=>{if(done)return;done=true;clearTimeout(timer);GYL_REQ.busy=false;const ws=GYL_REQ.waiters.splice(0);ws.forEach(f=>{try{f(v,err)}catch(e){console.warn(e)}})};
+ timer=setTimeout(()=>finish(null,'timeout'),25000);
  const viaBrowser=()=>{
   if(!navigator.geolocation)return finish(null,'GPS bu qurilmada ishlamaydi');
-  navigator.geolocation.getCurrentPosition(p=>finish({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),e=>finish(null,e.code===1?'Joylashuvga ruxsat berilmagan':'GPS joylashuvni aniqlay olmadi'),{enableHighAccuracy:true,timeout:20000,maximumAge:5000});
+  try{navigator.geolocation.getCurrentPosition(p=>finish({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),e=>finish(null,e&&e.code===1?'denied-browser':'GPS joylashuvni aniqlay olmadi'),{enableHighAccuracy:true,timeout:20000,maximumAge:5000})}catch(e){finish(null,'GPS joylashuvni aniqlay olmadi')}
  };
  const tg=window.Telegram?.WebApp,lm=tg?.LocationManager;
- try{
-  if(lm&&tg.isVersionAtLeast?.('8.0')){
-   const go=()=>{if(!lm.isLocationAvailable)return viaBrowser();
-    lm.getLocation(d=>{if(d&&Number.isFinite(d.latitude))finish({lat:d.latitude,lng:d.longitude,accuracy:d.horizontal_accuracy??null});else if(lm.isAccessRequested&&!lm.isAccessGranted)finish(null,'denied');else viaBrowser()})};
-   if(lm.isInited)go();else lm.init(go);
-   return;
-  }
- }catch(e){}
- viaBrowser();
+ let useTg=false;try{useTg=!!(lm&&tg.isVersionAtLeast&&tg.isVersionAtLeast('8.0'))}catch(e){}
+ if(!useTg)return viaBrowser();
+ const go=()=>{
+  try{
+   if(!lm.isLocationAvailable)return viaBrowser();
+   lm.getLocation(d=>{
+    if(d&&Number.isFinite(Number(d.latitude)))finish({lat:Number(d.latitude),lng:Number(d.longitude),accuracy:d.horizontal_accuracy??null});
+    else if(lm.isAccessRequested&&!lm.isAccessGranted)finish(null,'denied');
+    else viaBrowser();
+   });
+  }catch(e){console.warn('[gy] location',e);viaBrowser()}
+ };
+ try{if(lm.isInited)go();else lm.init(()=>go())}catch(e){console.warn('[gy] location init',e);viaBrowser()}
+}
+function gylErrText(err){
+ if(err==='denied')return 'Joylashuvga ruxsat berilmagan';
+ if(err==='denied-browser')return 'Telegram joylashuvga ruxsat bermadi';
+ if(err==='timeout')return 'GPS javob bermadi';
+ return err||'Joylashuv aniqlanmadi';
+}
+function gylAskSettings(){
+ try{const lm=window.Telegram?.WebApp?.LocationManager;if(lm&&lm.isInited&&lm.isAccessRequested&&!lm.isAccessGranted){lm.openSettings();return true}}catch(e){}
+ return false;
 }
 function gylParse(raw){
  raw=String(raw||'').trim();if(!raw)return null;
@@ -10026,7 +10045,7 @@ function gylOpenCapture(id,onDone){
  gylLocate((v,err)=>{
   if(!document.body.contains(el))return;
   if(v){GYL.fix=v;const a=accEl();if(a)a.textContent=v.accuracy!=null?Math.round(v.accuracy)+' metrgacha aniq':'Joylashuv aniqlandi';gylShowFix()}
-  else{const a=accEl();if(a)a.textContent=err==='denied'?'Ruxsat berilmagan — bosib, ruxsat bering':(err||'Aniqlab bo‘lmadi')}
+  else{const a=accEl();if(a)a.textContent=gylErrText(err)+(err==='denied'?' — bosib, ruxsat bering':' — qayta urinish uchun bosing')}
  });
  gylMakeMap(el,prev?.location||o.location||null);
 }
@@ -10078,12 +10097,17 @@ document.addEventListener('click',e=>{
  const act=b.dataset.gyl;e.preventDefault();
  if(act==='close'){if(GYL.mode==='pick')return gylSetMode('menu');return gylClose()}
  if(!o)return gylClose();
- if(act==='me'){if(GYL.fix&&GYL.map)GYL.map.setView([GYL.fix.lat,GYL.fix.lng],17);else gylLocate((v,err)=>{if(v){GYL.fix=v;gylShowFix();GYL.map?.setView([v.lat,v.lng],17)}else if(err==='denied'){try{window.Telegram.WebApp.LocationManager.openSettings()}catch(x){notify('Joylashuvga ruxsat bering','error')}}else notify(err||'Joylashuv aniqlanmadi','error')});return}
+ if(act==='me'){if(GYL.fix&&GYL.map)GYL.map.setView([GYL.fix.lat,GYL.fix.lng],17);else gylLocate((v,err)=>{if(v){GYL.fix=v;gylShowFix();GYL.map?.setView([v.lat,v.lng],17)}else if(!(err==='denied'&&gylAskSettings()))notify(gylErrText(err),'error')});return}
  if(act==='gps'){
   const save=v=>{if(gylSave(o,v,'gps'))gylFinish(true)};
   if(GYL.fix)return save(GYL.fix);
   const a=el?.querySelector('[data-gyl-acc]');if(a)a.textContent='Aniqlanmoqda…';
-  gylLocate((v,err)=>{if(v){GYL.fix=v;save(v)}else if(err==='denied'){try{window.Telegram.WebApp.LocationManager.openSettings()}catch(x){}notify('Joylashuvga ruxsat bering yoki xaritadan tanlang','error')}else notify((err||'Joylashuv aniqlanmadi')+'. Xaritadan tanlashingiz mumkin.','error')});
+  gylLocate((v,err)=>{
+   if(v){GYL.fix=v;gylShowFix();return save(v)}
+   if(a)a.textContent=gylErrText(err)+(err==='denied'?' — bosib, ruxsat bering':' — qayta urinish uchun bosing');
+   if(err==='denied'&&gylAskSettings())return notify('Sozlamalarda joylashuvga ruxsat bering, so‘ng qayta bosing','info');
+   notify(gylErrText(err)+'. Xaritadan tanlashingiz yoki telefon GPS’ini yoqib qayta urinishingiz mumkin.','error');
+  });
   return;
  }
  if(act==='pick'){if(!GYL.map){notify('Xarita yuklanmadi. Havola yoki GPS orqali saqlang.','error');return}gylSetMode('pick');return}
