@@ -106,7 +106,8 @@ var SHARED_BASE={
   'gy_saas_companies_proto_v1':1,         // korxonalar
   'gilam_crm_settings_v1':1,              // mijozlar bazasi sozlamalari
   'gy_join_requests_v1':1,                // qo'shilish so'rovlari
-  'gy_invites_v1':1                       // bir martalik taklif havolalari
+  'gy_invites_v1':1,                      // bir martalik taklif havolalari
+  'gy_kassa_v1':1                         // haydovchi → boshliq pul topshirish
 };
 var TENANT_RE=/^gy_saas_tenant_[a-z0-9-]+::/;
 var WS_KEY='gy_sync_workspace_v1',OUTBOX_KEY='gy_sync_outbox_v1';
@@ -256,6 +257,23 @@ function sendNotify(cid,e){
     :'📦 Buyurtma '+o.id+': '+(STAGE_LABEL[e.from]||e.from||'')+' → '+STAGE_LABEL[o.stage]+'\n📍 '+addr;
   try{fetch(CONFIG.notifyURL,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(authBody({ws:code,to:to,text:text}))}).catch(function(){})}catch(err){}
 }
+
+/* Kassa: haydovchi pul topshirganda boshliq(lar)ga, qabul qilinganda haydovchiga Telegram xabari. */
+function bossIds(cid){
+  var ids={};recipients(cid,'__none__',true).forEach(function(x){ids[x]=1});
+  var staff=pj(rawGet(cid==='main'?STAFF_KEY:'gy_saas_tenant_'+cid+'::'+STAFF_KEY));
+  (Array.isArray(staff)?staff:[]).forEach(function(m){if(m&&m.telegramId&&m.active!==false&&m.role==='admin')ids[String(m.telegramId)]=1});
+  delete ids[tgId()];return Object.keys(ids);
+}
+window.__gyKassaNotify=function(o){
+  if(!o||!CONFIG.notifyURL||!active||!canAuth())return;
+  var cid=/^[a-z0-9-]{1,36}$/.test(o.cid||'')?o.cid:'main';
+  var to=o.to==='boss'?bossIds(cid):[String(o.to||'')].filter(function(x){return /^\d{1,20}$/.test(x)&&x!==tgId()});
+  if(!to.length)return;
+  var body={ws:code,to:to,text:String(o.text||'').slice(0,700)};
+  if(o.kind==='kassa'&&/^[A-Za-z0-9_-]{4,16}$/.test(o.hid||'')){body.kind='kassa';body.cid=cid;body.hid=o.hid}
+  try{fetch(CONFIG.notifyURL,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(authBody(body))}).catch(function(){})}catch(e){}
+};
 
 /* Ilova har safar umumiy ma'lumotni saqlaganda chaqiriladi. */
 function onWrite(k,v){
@@ -8644,7 +8662,7 @@ case 'measure': {
  break;}
 
 case 'receiptState':html=gyrReceiptStateDialog(o);break;
-case 'payment':html=sheet('Yetkazish va to‘lov',`${o.address}`,`<div class="summary-bar" style="margin:0 0 15px"><span>Umumiy narx</span><strong>${money(orderTotal(o))} so‘m</strong></div>${modal.fromDebt?`<div class="gyr-banner">${ic('info')}<div><strong>Buyurtma yetkazilgan</strong><small>Bu yerda faqat qarz to‘lovi qayd etiladi. Yetkazilgan sana va status qayta belgilanmaydi.</small></div></div><div class="summary-bar"><span>Qoldiq</span><strong>${money(Math.max(0,orderTotal(o)-(o.paid||0)))} so‘m</strong></div>`:''}<label class="radio-line"><input type="radio" name="payment" value="full" ${modal.payment==='full'?'checked':''}>${modal.fromDebt?'Qarz to‘liq yopildi':'To‘liq to‘landi'}</label><label class="radio-line"><input type="radio" name="payment" value="partial" ${modal.payment==='partial'?'checked':''}>${modal.fromDebt?'Qarzning bir qismi to‘landi':'Qarz qoldi'}</label>${modal.payment==='partial'?`<div class="field"><label>Hozir olingan summa (so‘m)</label><input type="number" inputmode="numeric" min="0" max="${Math.max(0,orderTotal(o)-(o.paid||0))}" id="paidAmount" placeholder="0"></div>`:''}${modal.fromDebt?'':`<label class="gy-delivery-confirm"><input type="checkbox" id="gyDeliveryHandoffConfirm"><span>Buyumlar mijozga topshirildi, to‘lov holati tekshirildi. Yetkazilgan vaqt avtomatik qayd etilsin.</span></label>`}<div class="gyr-banner">${ic('copy')}<div><strong>Mijoz uchun buyurtma cheki</strong><small>Buyumlar, soni, razmerlar, yirtiq/dog‘ muammolari, oldin-keyin rasmlar va saqlangan to‘lov ma’lumotlari · JPG</small></div></div><button type="button" class="btn outline full" data-action="openReceipt" data-id="${esc(o.id)}">${ic('copy','small')} Chek tayyorlash / JPG</button><p class="small-text muted">${modal.fromDebt?'Qarz to‘langach holat yangilanadi.':'Buyurtma yetkazilgan deb belgilanadi. Qarz qolsa, «Qarzdor»ga o‘tadi.'} Chekda faqat saqlangan to‘lov ko‘rinadi.</p>`,`${btn('closeModal','Bekor qilish','close')}${btn('savePayment','Saqlash','check','primary')}`);break;
+case 'payment':html=sheet('Yetkazish va to‘lov',`${o.address}`,`<div class="summary-bar" style="margin:0 0 15px"><span>Umumiy narx</span><strong>${money(orderTotal(o))} so‘m</strong></div>${modal.fromDebt?`<div class="gyr-banner">${ic('info')}<div><strong>Buyurtma yetkazilgan</strong><small>Bu yerda faqat qarz to‘lovi qayd etiladi. Yetkazilgan sana va status qayta belgilanmaydi.</small></div></div><div class="summary-bar"><span>Qoldiq</span><strong>${money(Math.max(0,orderTotal(o)-(o.paid||0)))} so‘m</strong></div>`:''}${gykMethodField()}<label class="radio-line"><input type="radio" name="payment" value="full" ${modal.payment==='full'?'checked':''}>${modal.fromDebt?'Qarz to‘liq yopildi':'To‘liq to‘landi'}</label><label class="radio-line"><input type="radio" name="payment" value="partial" ${modal.payment==='partial'?'checked':''}>${modal.fromDebt?'Qarzning bir qismi to‘landi':'Qarz qoldi'}</label>${modal.payment==='partial'?`<div class="field"><label>Hozir olingan summa (so‘m)</label><input type="number" inputmode="numeric" min="0" max="${Math.max(0,orderTotal(o)-(o.paid||0))}" id="paidAmount" placeholder="0"></div>`:''}${modal.fromDebt?'':`<label class="gy-delivery-confirm"><input type="checkbox" id="gyDeliveryHandoffConfirm"><span>Buyumlar mijozga topshirildi, to‘lov holati tekshirildi. Yetkazilgan vaqt avtomatik qayd etilsin.</span></label>`}<div class="gyr-banner">${ic('copy')}<div><strong>Mijoz uchun buyurtma cheki</strong><small>Buyumlar, soni, razmerlar, yirtiq/dog‘ muammolari, oldin-keyin rasmlar va saqlangan to‘lov ma’lumotlari · JPG</small></div></div><button type="button" class="btn outline full" data-action="openReceipt" data-id="${esc(o.id)}">${ic('copy','small')} Chek tayyorlash / JPG</button><p class="small-text muted">${modal.fromDebt?'Qarz to‘langach holat yangilanadi.':'Buyurtma yetkazilgan deb belgilanadi. Qarz qolsa, «Qarzdor»ga o‘tadi.'} Chekda faqat saqlangan to‘lov ko‘rinadi.</p>`,`${btn('closeModal','Bekor qilish','close')}${btn('savePayment','Saqlash','check','primary')}`);break;
 case 'receipt':html=gyrReceiptDialog(o);break;
 default: break}
 el.innerHTML=html;if(modal?.type==='gyDailyExpenses')gyLoadExpenseIframe(document.getElementById('gyExpensesFrame'))}
@@ -9369,7 +9387,7 @@ case 'saveMeasure':{
  case 'move':if(modal?.type==='orderDetails')closeModal();setStage(id,b.dataset.next);break;case 'openPayment':if(o?.stage==='delivery'){if(!gyDeliveryMine(o)){notify('Avval «Olib boraman» orqali buyurtmani profilingizga oling','error');break;}openModal('payment',id)}break;case 'openDebtPayment':if(o?.stage==='debt')openModal('payment',id);break;case 'openReceipt':if(o&&['delivery','debt','done'].includes(o.stage))openModal('receipt',id);break;case 'openReceiptState':if(o&&modal?.type==='receipt')openModal('receiptState',id,{uid:b.dataset.uid,parentReceiptOptions:{receiptPhone:modal.receiptPhone,receiptPrice:modal.receiptPrice,receiptNote:modal.receiptNote,receiptCondition:modal.receiptCondition!==false}});break;case 'clearReceiptImage':if(modal?.type==='receiptState'){modal.receiptDraft[b.dataset.kind]='';renderModal()}break;case 'backToReceipt':if(modal?.type==='receiptState')openModal('receipt',id,modal.parentReceiptOptions||{});break;case 'saveReceiptState':{if(!o||modal?.type!=='receiptState')break;const item=o.items.find(x=>x.uid===modal.uid);if(!item)break;const selected=[...document.querySelectorAll('[data-gyr-issue]:checked')].map(x=>x.value);const note=document.getElementById('gyrReceiptNote')?.value?.trim()||'';const oldReceipt=JSON.stringify(item.receiptState||null),oldMeasureHist=(item.measurements||[]).map(m=>JSON.stringify(m.history||[]));item.receiptState={issues:selected,note,beforeImage:modal.receiptDraft?.beforeImage||'',afterImage:modal.receiptDraft?.afterImage||''};(item.measurements||[]).forEach(m=>gyItemEvent(m,o.stage,'receipt','Chek ma’lumotlari yangilandi'));if(!persist()){item.receiptState=JSON.parse(oldReceipt);(item.measurements||[]).forEach((m,i)=>m.history=JSON.parse(oldMeasureHist[i]));break;}openModal('receipt',id,modal.parentReceiptOptions||{});notify('Buyum holati saqlandi','success');break}case 'gyrDownload':if(modal?.type==='receipt')gyrExportReceipt(id,false);break;case 'gyrShare':if(modal?.type==='receipt')gyrExportReceipt(id,true);break;case 'savePayment':{if(!o||modal?.type!=='payment')break;const total=orderTotal(o),fromDebt=!!modal.fromDebt,existing=fromDebt?Math.min(total,Math.max(0,Number(o.paid)||0)):0,remaining=Math.max(0,total-existing);
 if(!fromDebt&&(!gyDeliveryMine(o)||!document.getElementById('gyDeliveryHandoffConfirm')?.checked)){notify('Gilam topshirilganini tasdiqlang','error');break;}const p=modal.payment;let increment=p==='full'?remaining:Number(document.querySelector('#paidAmount')?.value);if(p==='partial'&&(!Number.isFinite(increment)||increment<=0||increment>=remaining)){gyFbFailField(document.getElementById('paidAmount'),'To‘langan summani tekshiring');break}const oldPaid=o.paid,oldStage=o.stage,oldDeliveredAt=o.deliveryDeliveredAt,oldDeliveredBy=o.deliveryDeliveredBy,paid=existing+increment;
 if(!fromDebt){o.deliveryDeliveredAt=new Date().toISOString();o.deliveryDeliveredBy={...gyDeliveryCurrentDriver()};}
-o.paid=paid;o.stage=paid>=total?'done':'debt';const oldItemsPay=JSON.stringify(o.items),oldStageHistoryPay=JSON.stringify(o.stageHistory||[]);gyMarkStage(o,o.stage,oldStage);if(!persist()){o.paid=oldPaid;o.stage=oldStage;o.deliveryDeliveredAt=oldDeliveredAt;o.deliveryDeliveredBy=oldDeliveredBy;o.items=JSON.parse(oldItemsPay);o.stageHistory=JSON.parse(oldStageHistoryPay);break}if(!fromDebt)registerEvent('delivered',o,{carpetQty:carpetCount(o),area:areaForOrder(o),driver:gyDeliveryCurrentDriver().name,deliveredAt:o.deliveryDeliveredAt});if(increment>0)registerEvent('payment',o,{amount:increment});closeModal();render();if(!fromDebt)showDeliverySuccess(o);else notify(paid>=total?'Qarz to‘liq yopildi':'Qarz to‘lovi saqlandi','success');break}case 'toggleTheme':if(gySetTheme(theme==='dark'?'light':'dark'))render();break;case 'closeModal':closeModal();break;default:break}});
+o.paid=paid;o.stage=paid>=total?'done':'debt';const oldItemsPay=JSON.stringify(o.items),oldStageHistoryPay=JSON.stringify(o.stageHistory||[]);gyMarkStage(o,o.stage,oldStage);if(!persist()){o.paid=oldPaid;o.stage=oldStage;o.deliveryDeliveredAt=oldDeliveredAt;o.deliveryDeliveredBy=oldDeliveredBy;o.items=JSON.parse(oldItemsPay);o.stageHistory=JSON.parse(oldStageHistoryPay);break}if(!fromDebt)registerEvent('delivered',o,{carpetQty:carpetCount(o),area:areaForOrder(o),driver:gyDeliveryCurrentDriver().name,deliveredAt:o.deliveryDeliveredAt});if(increment>0)registerEvent('payment',o,{amount:increment,...gyKassaPayMeta()});closeModal();render();if(!fromDebt)showDeliverySuccess(o);else notify(paid>=total?'Qarz to‘liq yopildi':'Qarz to‘lovi saqlandi','success');break}case 'toggleTheme':if(gySetTheme(theme==='dark'?'light':'dark'))render();break;case 'closeModal':closeModal();break;default:break}});
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-gy-pack]');if(!b)return;
  const o=orders.find(x=>x.id===b.dataset.gyPackOrder);if(!o||o.stage!=='pack')return;
@@ -10465,6 +10483,237 @@ document.addEventListener('click',e=>{
 (()=>{const st=document.createElement('style');st.textContent=`.gyl-screen,.gyl-shade{z-index:3000}
 .gy-join-more{display:block;margin:8px 0 0;padding:6px 2px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:.82rem;font-weight:600;text-decoration:underline;cursor:pointer}
 .gy-create-method .gy-join-adv[hidden]{display:none!important}`;document.head.append(st)})();
+
+/* ================= KASSA: haydovchi pulni boshliqqa topshiradi ================= */
+const GY_KASSA_KEY='gy_kassa_v1';
+const GYK_METHODS={cash:'Naqd',card:'Karta',transfer:'O‘tkazma'};
+labels.kassa='Kassa';labels.myKassa='Mening kassam';
+gySyncLoaders[GY_KASSA_KEY]=()=>{};
+function gykList(){return loadArray(GY_KASSA_KEY).filter(h=>h&&typeof h.id==='string'&&h.driverId)}
+function gykSave(list){return persistArray(GY_KASSA_KEY,list)}
+function gykMe(){const d=gyDeliveryCurrentDriver();return {id:String(d.id),name:String(d.name||'Xodim')}}
+function gykIsBoss(){try{return !!gyCanRelease()}catch(e){return false}}
+function gykMyRow(){return (Array.isArray(gyStaffRows)?gyStaffRows:[]).find(s=>s&&s.id===gySaasContext.memberId)||null}
+function gykIsDriver(){
+ if(gykIsBoss())return false;
+ const r=gykMyRow();if(r&&Array.isArray(r.sections)&&r.sections.includes('delivery'))return true;
+ const me=gykMe().id;return orderEvents.some(e=>e&&e.type==='payment'&&e.by===me);
+}
+function gykCash(){return orderEvents.filter(e=>e&&e.type==='payment'&&e.method==='cash'&&e.by&&!e.byBoss&&Number(e.amount)>0)}
+function gykNum(v){const n=Number(String(v??'').replace(/[^\d]/g,''));return Number.isFinite(n)?n:0}
+function gykTime(ts){try{return new Date(ts).toLocaleTimeString('uz-UZ',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Tashkent'})}catch(e){return ''}}
+function gykWhen(ts){const d=uzDate(new Date(ts));if(d===dateKey())return 'bugun '+gykTime(ts);const p=String(d).split('-');return (p.length===3?p[2]+'.'+p[1]:'')+' '+gykTime(ts)}
+function gykAddr(id){return orders.find(o=>o.id===id)?.address||id||'Buyurtma'}
+function gykStats(id){
+ const ev=gykCash().filter(e=>e.by===id),hs=gykList().filter(h=>h.driverId===id);
+ const collected=ev.reduce((a,e)=>a+Number(e.amount),0);
+ const accepted=hs.filter(h=>h.status==='accepted').reduce((a,h)=>a+gykNum(h.received),0);
+ const pending=hs.find(h=>h.status==='pending')||null;
+ const used=new Set(hs.filter(h=>h.status!=='cancelled').flatMap(h=>Array.isArray(h.eventIds)?h.eventIds:[]));
+ const today=dateKey();
+ return {ev,hs,collected,accepted,inHand:Math.max(0,collected-accepted),pending,open:ev.filter(e=>!used.has(e.id)),
+  todayCollected:ev.filter(e=>e.date===today).reduce((a,e)=>a+Number(e.amount),0),
+  todayAccepted:hs.filter(h=>h.status==='accepted'&&uzDate(new Date(h.acceptedAt||0))===today).reduce((a,h)=>a+gykNum(h.received),0),
+  lastAccepted:hs.filter(h=>h.status==='accepted').sort((a,b)=>(b.acceptedAt||0)-(a.acceptedAt||0))[0]||null};
+}
+function gykDrivers(){
+ const map=new Map();
+ const add=(id,name)=>{if(!id)return;const k=String(id);if(!map.has(k))map.set(k,{id:k,name:name||'Haydovchi'});else if(name&&map.get(k).name==='Haydovchi')map.get(k).name=name};
+ (Array.isArray(gyStaffRows)?gyStaffRows:[]).forEach(r=>{if(r&&r.active!==false&&r.telegramId&&Array.isArray(r.sections)&&r.sections.includes('delivery'))add('tg:'+r.telegramId,r.name)});
+ gykCash().forEach(e=>add(e.by,e.byName));gykList().forEach(h=>add(h.driverId,h.driverName));
+ return [...map.values()].map(d=>({...d,s:gykStats(d.id)}));
+}
+function gykNotify(o){try{window.__gyKassaNotify?.({cid:gySaasContext.companyId||'main',...o})}catch(e){}}
+function gykId(){return 'h'+Date.now().toString(36)+Math.random().toString(36).slice(2,5)}
+function gykToday(){const p=String(dateKey()).split('-'),M=['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'],W=['yakshanba','dushanba','seshanba','chorshanba','payshanba','juma','shanba'];const d=new Date(Date.parse(dateKey()+'T12:00:00+05:00'));return `${+p[2]}-${M[+p[1]-1]||''}, ${W[d.getUTCDay()]}`}
+function gykAvatar(name){return `<span class="gyk-av">${esc(String(name||'?').trim().charAt(0).toUpperCase()||'?')}</span>`}
+
+/* ---- To‘lov oynasiga usul tanlash ---- */
+function gykMethodField(){
+ if(!modal)return '';const m=GYK_METHODS[modal.payMethod]?modal.payMethod:'cash';const me=gykMe(),boss=gykIsBoss();
+ const note=m==='cash'?(boss?'naqd pul ishxona kassasiga yoziladi':'naqd pul kassangizga yoziladi'):'pul ishxona hisobiga tushadi';
+ return `<div class="field gyk-method"><label>To‘lov usuli</label><div class="gyk-seg" role="radiogroup" aria-label="To‘lov usuli">${Object.entries(GYK_METHODS).map(([k,t])=>`<button type="button" role="radio" aria-checked="${k===m}" class="${k===m?'on':''}" data-gyk-method="${k}">${ic(k==='cash'?'money':k==='card'?'copy':'refresh','small')}${t}</button>`).join('')}</div><div class="gyk-who">${gykAvatar(me.name)}<span>Pulni oldi: <b>${esc(me.name)}${boss?'':' (siz)'}</b> · <span data-gyk-note>${note}</span></span></div></div>`;
+}
+function gyKassaPayMeta(){const m=GYK_METHODS[modal?.payMethod]?modal.payMethod:'cash',me=gykMe();return {method:m,by:me.id,byName:me.name,byBoss:gykIsBoss()}}
+
+/* ---- Haydovchi: Mening kassam ---- */
+function gykMiniCard(){
+ const s=gykStats(gykMe().id);
+ return `<button type="button" class="gyk-mini" data-nav="myKassa" aria-label="Mening kassamni ochish"><span class="gyk-mini-copy"><small>${ic('money','small')}QO‘LIMDA · NAQD</small><strong>${money(s.inHand)} <em>so‘m</em></strong>${s.pending?`<span class="gyk-mini-note">Tasdiq kutilmoqda · ${money(s.pending.amount)} so‘m</span>`:''}</span>${ic('arrow')}</button>`;
+}
+function gykMyPage(){
+ const me=gykMe(),s=gykStats(me.id),today=dateKey();
+ const todayAll=orderEvents.filter(e=>e&&e.type==='payment'&&e.by===me.id&&e.date===today).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+ const nonCash=todayAll.filter(e=>e.method!=='cash').reduce((a,e)=>a+Number(e.amount||0),0);
+ const sub=`Bugun ${s.ev.filter(e=>e.date===today).length} ta to‘lov${s.lastAccepted?' · oxirgi topshirish: '+gykWhen(s.lastAccepted.acceptedAt):''}`;
+ const action=s.pending
+  ?`<div class="gyk-wait">${ic('clock','small')}<span>Boshliq tasdig‘i kutilmoqda · <b>${money(s.pending.amount)} so‘m</b></span><button type="button" class="btn outline sm" data-gyk="cancel" data-h="${esc(s.pending.id)}">Bekor qilish</button></div>`
+  :`<button type="button" class="btn gyk-hero-btn" data-gyk="handover" ${s.inHand>0?'':'disabled'}>${ic('arrow','small')}Boshliqqa topshirish</button>`;
+ const hero=`<section class="gyk-hero"><small>${ic('money','small')}QO‘LIMDA · NAQD</small><strong>${money(s.inHand)} <em>so‘m</em></strong><p>${esc(sub)}</p>${action}</section>`;
+ const tiles=`<div class="gyk-tiles"><div class="gyk-tile"><small>Karta / o‘tkazma</small><b>${money(nonCash)}</b><span>ishxonaga tushgan</span></div><div class="gyk-tile"><small>Bugun jami</small><b>${money(todayAll.reduce((a,e)=>a+Number(e.amount||0),0))}</b><span>${todayAll.length} ta to‘lov</span></div></div>`;
+ const list=todayAll.length?`<div class="gyk-list">${todayAll.map(e=>`<div class="gyk-row"><div class="gyk-row-main"><b>${esc(gykAddr(e.orderId))}</b><small>${esc(gykTime(e.createdAt))}</small></div><span class="chip ${e.method==='cash'?'green':'blue'}">${GYK_METHODS[e.method]||'Naqd'}</span><b class="gyk-sum">${money(e.amount)}</b></div>`).join('')}</div>`
+  :gyEmptyState({icon:'money',title:'Bugun to‘lov olinmagan',description:'«Yetkazildi» bosilganda olingan pul shu yerda ko‘rinadi.'});
+ const hist=s.hs.filter(h=>h.status!=='cancelled').sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,6);
+ const histHtml=hist.length?`<div class="gyk-label">TOPSHIRISHLAR</div><div class="gyk-list">${hist.map(h=>`<div class="gyk-row"><div class="gyk-row-main"><b>${money(h.status==='accepted'?h.received:h.amount)} so‘m</b><small>${esc(gykWhen(h.createdAt))}${h.status==='accepted'&&gykNum(h.received)<gykNum(h.amount)?' · kamomad '+money(gykNum(h.amount)-gykNum(h.received))+' so‘m':''}</small></div>${h.status==='accepted'?'<span class="chip green">Qabul qilindi</span>':'<span class="chip blue">Kutilmoqda</span>'}</div>`).join('')}</div>`:'';
+ return `${hero}${tiles}<div class="gyk-label">BUGUNGI TO‘LOVLAR</div>${list}${histHtml}`;
+}
+
+/* ---- Boshliq: Kassa ---- */
+function gykBossEntry(){
+ const ds=gykDrivers(),hand=ds.reduce((a,d)=>a+d.s.inHand,0),pend=ds.filter(d=>d.s.pending).length;
+ return `<button type="button" class="customer-entry gyk-entry" data-nav="kassa" aria-label="Kassani ochish"><span class="gyk-entry-ic">${ic('money')}</span><span class="dashboard-entry-copy"><strong>Kassa</strong><small>Haydovchilar qo‘lida: ${money(hand)} so‘m${pend?` · <b class="gyk-hot">${pend} ta tasdiq kutilmoqda</b>`:''}</small></span>${pend?`<span class="gyk-badge" aria-label="${pend} ta tasdiq kutilmoqda">${pend}</span>`:''}${ic('arrow')}</button>`;
+}
+function gykBossPage(){
+ const today=dateKey(),pays=orderEvents.filter(e=>e&&e.type==='payment'&&e.date===today&&Number(e.amount)>0);
+ const total=pays.reduce((a,e)=>a+Number(e.amount),0),cash=pays.filter(e=>e.method==='cash').reduce((a,e)=>a+Number(e.amount),0),other=pays.filter(e=>e.method&&e.method!=='cash').reduce((a,e)=>a+Number(e.amount),0);
+ const ds=gykDrivers(),hand=ds.reduce((a,d)=>a+d.s.inHand,0),holders=ds.filter(d=>d.s.inHand>0).length;
+ const tiles=`<div class="gyk-tiles"><div class="gyk-tile"><small>Bugun yig‘ildi</small><b>${money(total)}</b><span>naqd ${money(cash)} · karta ${money(other)}</span></div><div class="gyk-tile ${hand>0?'warn':''}"><small>Haydovchilar qo‘lida</small><b>${money(hand)}</b><span>${holders?holders+' kishi · topshirilmagan':'hammasi topshirilgan'}</span></div></div>`;
+ const pend=ds.filter(d=>d.s.pending).map(d=>({d,h:d.s.pending}));
+ const pendHtml=pend.length?`<div class="gyk-label">TASDIQ KUTILMOQDA · ${pend.length}</div>${pend.map(({d,h})=>`<article class="gyk-pend"><div class="gyk-pend-head">${gykAvatar(d.name)}<div class="gyk-row-main"><b>${esc(d.name)} topshirmoqda</b><small>${(h.eventIds||[]).length} ta buyurtma · ${esc(gykWhen(h.createdAt))}</small></div><b class="gyk-sum big">${money(h.amount)}</b></div>${h.note?`<p class="gyk-note">${esc(h.note)}</p>`:''}<div class="gyk-pend-actions"><button type="button" class="btn outline" data-gyk="diff" data-h="${esc(h.id)}">${ic('edit','small')}Farq bor</button><button type="button" class="btn primary" data-gyk="accept" data-h="${esc(h.id)}">${ic('check','small')}Qabul qildim</button></div></article>`).join('')}`:'';
+ const drv=ds.length?`<div class="gyk-label">HAYDOVCHILAR · BUGUN</div><div class="gyk-list">${ds.map(d=>{const st=d.s.pending?'<span class="chip blue">Kutilmoqda</span>':d.s.inHand>0?`<span class="chip amber">Qo‘lida ${money(d.s.inHand)}</span>`:'<span class="chip green">Topshirdi ✓</span>';return `<div class="gyk-row">${gykAvatar(d.name)}<div class="gyk-row-main"><b>${esc(d.name)}</b><small>yig‘di ${money(d.s.todayCollected)} · topshirdi ${money(d.s.todayAccepted)}</small></div>${st}</div>`}).join('')}</div>`
+  :gyEmptyState({icon:'truck',title:'Haydovchi hali pul olmagan',description:'Haydovchi «Yetkazildi» bosib naqd pul olganda shu yerda ko‘rinadi.'});
+ const done=gykList().filter(h=>h.status==='accepted').sort((a,b)=>(b.acceptedAt||0)-(a.acceptedAt||0)).slice(0,10);
+ const hist=done.length?`<div class="gyk-label">OXIRGI TOPSHIRISHLAR</div><div class="gyk-list">${done.map(h=>{const short=gykNum(h.amount)-gykNum(h.received);return `<div class="gyk-row"><div class="gyk-row-main"><b>${esc(h.driverName||'Haydovchi')} · ${money(h.received)} so‘m</b><small>${esc(gykWhen(h.acceptedAt))}${h.acceptedBy?.name?' · qabul qildi '+esc(h.acceptedBy.name):''}${h.via==='bot'?' (bot)':''}</small></div>${short>0?`<span class="chip red">Kamomad ${money(short)}</span>`:'<span class="chip green">To‘liq</span>'}</div>`}).join('')}</div>`:'';
+ return `${tiles}${pendHtml}${drv}${hist}`;
+}
+
+/* ---- Oynalar (sheet) ---- */
+function gykModalHtml(){
+ if(modal.type==='gykHandover'){
+  const me=gykMe(),s=gykStats(me.id),amt=modal.gykAll!==false?s.inHand:modal.gykAmount;
+  const rows=s.open.length?`<div class="gyk-orders">${s.open.slice(0,8).map(e=>`<div><span>${esc(gykAddr(e.orderId))} · ${esc(gykTime(e.createdAt))}</span><b>${money(e.amount)}</b></div>`).join('')}${s.open.length>8?`<div><span>yana ${s.open.length-8} ta</span><b></b></div>`:''}</div>`:'';
+  return sheet('Pulni topshirish','Boshliq tasdiqlagach, kassangizdan ayiriladi',`<div class="gyk-big"><small>Topshirilayotgan summa</small><strong>${money(amt)} <em>so‘m</em></strong></div><div class="gyk-seg two"><button type="button" class="${modal.gykAll!==false?'on':''}" data-gyk="all">Hammasi</button><button type="button" class="${modal.gykAll===false?'on':''}" data-gyk="other">Boshqa summa</button></div>${modal.gykAll===false?`<div class="field"><label for="gykAmount">Summa (so‘m)</label><input id="gykAmount" inputmode="numeric" placeholder="Masalan: 500 000" value="${modal.gykAmount?money(modal.gykAmount):''}"><div class="gyk-err" id="gykAmountErr"></div></div>`:''}${rows}<div class="field"><label for="gykNote">Izoh (ixtiyoriy)</label><input id="gykNote" maxlength="160" placeholder="Masalan: 10 000 so‘m yoqilg‘iga ishlatildi" value="${esc(modal.gykNote||'')}"></div>`,`<button type="button" class="btn primary full" data-gyk="send">${ic('arrow','small')}<span id="gykSendLabel">${money(amt)} so‘m topshirish</span></button>`);
+ }
+ if(modal.type==='gykDiff'){
+  const h=gykList().find(x=>x.id===modal.gykH);if(!h){return sheet('Farq bor','Topshirish topilmadi','<p class="small-text muted">Bu topshirish allaqachon ko‘rib chiqilgan.</p>',btn('closeModal','Yopish','close','outline full'))}
+  const rec=modal.gykRec??gykNum(h.amount),short=gykNum(h.amount)-rec;
+  return sheet('Farq bor',`${h.driverName||'Haydovchi'} · ${gykWhen(h.createdAt)}`,`<div class="summary-bar" style="margin:0 0 14px"><span>Haydovchi yozgan</span><strong>${money(h.amount)} so‘m</strong></div><div class="field"><label for="gykRec">Aslida qabul qilindi (so‘m)</label><input id="gykRec" inputmode="numeric" value="${money(rec)}"></div><div class="gyk-short ${short>0?'':'hide'}" id="gykShort">${ic('info')}<div><b>Kamomad: <span id="gykShortSum">${money(Math.max(0,short))}</span> so‘m</b><small>${esc(h.driverName||'Haydovchi')}ning hisobida qoladi</small></div></div><div class="field"><label for="gykDiffNote">Izoh</label><input id="gykDiffNote" maxlength="160" placeholder="Masalan: yoqilg‘iga ishlatgan" value="${esc(modal.gykDiffNote||h.note||'')}"></div>`,`${btn('closeModal','Bekor qilish','close')}<button type="button" class="btn primary" data-gyk="diffSave" data-h="${esc(h.id)}">${ic('check','small')}<span id="gykDiffLabel">${money(rec)} qabul qilindi</span></button>`);
+ }
+ return '';
+}
+const gykRenderModalOrig=renderModal;
+renderModal=function(){
+ if(modal&&String(modal.type||'').startsWith('gyk')){const el=document.querySelector('#modal-root');if(!el)return;document.body.style.overflow='hidden';el.innerHTML=gykModalHtml();return}
+ return gykRenderModalOrig();
+};
+
+/* ---- Amallar ---- */
+function gykAccept(id,received,note){
+ const list=gykList(),h=list.find(x=>x.id===id);
+ if(!h||h.status!=='pending'){notify('Bu topshirish allaqachon ko‘rib chiqilgan','error');render();return false}
+ const me=gykMe(),cap=gykStats(h.driverId).inHand;
+ received=Math.max(0,Math.min(cap,Number(received)));
+ const old=JSON.stringify(h);
+ Object.assign(h,{status:'accepted',received,acceptedAt:Date.now(),acceptedBy:{id:me.id,name:me.name},diffNote:note||''});
+ if(!gykSave(list)){Object.assign(h,JSON.parse(old));return false}
+ const short=gykNum(h.amount)-received;
+ if(/^tg:\d+$/.test(h.driverId))gykNotify({to:h.driverId.slice(3),text:`✅ ${me.name} ${money(received)} so‘m qabul qildi`+(short>0?`\n⚠️ Kamomad: ${money(short)} so‘m — hisobingizda qoldi`+(note?`\n💬 ${note}`:''):'')});
+ return true;
+}
+document.addEventListener('click',e=>{
+ const mb=e.target.closest('[data-gyk-method]');
+ if(mb&&modal?.type==='payment'){
+  e.preventDefault();modal.payMethod=mb.dataset.gykMethod;
+  mb.parentElement.querySelectorAll('[data-gyk-method]').forEach(b=>{const on=b===mb;b.classList.toggle('on',on);b.setAttribute('aria-checked',on)});
+  const n=document.querySelector('[data-gyk-note]');if(n)n.textContent=modal.payMethod==='cash'?(gykIsBoss()?'naqd pul ishxona kassasiga yoziladi':'naqd pul kassangizga yoziladi'):'pul ishxona hisobiga tushadi';
+  return;
+ }
+ const b=e.target.closest('[data-gyk]');if(!b)return;
+ e.preventDefault();const a=b.dataset.gyk;
+ if(a==='handover'){const s=gykStats(gykMe().id);if(s.pending){notify('Oldingi topshirish hali tasdiqlanmagan','error');return}if(s.inHand<=0){notify('Qo‘lingizda naqd pul yo‘q','error');return}modal={type:'gykHandover',gykAll:true,gykAmount:0,gykNote:''};renderModal();return}
+ if(a==='all'||a==='other'){if(modal?.type!=='gykHandover')return;modal.gykNote=document.getElementById('gykNote')?.value||modal.gykNote;modal.gykAll=a==='all';renderModal();if(a==='other')document.getElementById('gykAmount')?.focus();return}
+ if(a==='send'){
+  if(modal?.type!=='gykHandover')return;
+  const me=gykMe(),s=gykStats(me.id);if(s.pending){notify('Oldingi topshirish hali tasdiqlanmagan','error');closeModal();return}
+  const amount=modal.gykAll!==false?s.inHand:gykNum(document.getElementById('gykAmount')?.value);
+  const err=document.getElementById('gykAmountErr');
+  if(!(amount>0)||amount>s.inHand){const msg=amount>s.inHand?`Qo‘lingizda ${money(s.inHand)} so‘m bor`:'Summani kiriting';if(err)err.textContent=msg;else notify(msg,'error');document.getElementById('gykAmount')?.focus();return}
+  const note=(document.getElementById('gykNote')?.value||'').trim().slice(0,160);
+  const h={id:gykId(),driverId:me.id,driverName:me.name,amount,eventIds:s.open.map(x=>x.id),note,status:'pending',createdAt:Date.now()};
+  const list=gykList();list.push(h);if(!gykSave(list))return;
+  const addrs=s.open.slice(0,4).map(x=>gykAddr(x.orderId)).join(', ');
+  gykNotify({to:'boss',hid:h.id,kind:'kassa',text:`💰 ${me.name} pul topshirmoqda\n${money(amount)} so‘m naqd · ${s.open.length} ta buyurtma`+(addrs?`\n📍 ${addrs}${s.open.length>4?' …':''}`:'')+(note?`\n💬 ${note}`:'')});
+  modal=null;render();showToast('Topshirish yuborildi. Boshliq tasdig‘i kutilmoqda','success',2600);return;
+ }
+ if(a==='cancel'){const list=gykList(),h=list.find(x=>x.id===b.dataset.h);if(!h||h.status!=='pending')return;h.status='cancelled';h.cancelledAt=Date.now();if(gykSave(list)){render();showToast('Topshirish bekor qilindi','info',2000)}return}
+ if(a==='accept'){if(gykAccept(b.dataset.h,gykNum(gykList().find(x=>x.id===b.dataset.h)?.amount),'')){render();showToast('Pul qabul qilindi','success',2000)}return}
+ if(a==='diff'){modal={type:'gykDiff',gykH:b.dataset.h};renderModal();setTimeout(()=>{const i=document.getElementById('gykRec');i?.focus();i?.select()},60);return}
+ if(a==='diffSave'){
+  const rec=gykNum(document.getElementById('gykRec')?.value);
+  if(!(rec>=0)){notify('Summani tekshiring','error');return}
+  if(gykAccept(b.dataset.h,rec,(document.getElementById('gykDiffNote')?.value||'').trim().slice(0,160))){modal=null;render();showToast(`${money(rec)} so‘m qabul qilindi`,'success',2200)}
+  return;
+ }
+},true);
+document.addEventListener('input',e=>{
+ const t=e.target;
+ if(t.id==='gykAmount'&&modal?.type==='gykHandover'){const n=gykNum(t.value);modal.gykAmount=n;t.value=n?money(n):'';const l=document.getElementById('gykSendLabel');if(l)l.textContent=`${money(n)} so‘m topshirish`;const er=document.getElementById('gykAmountErr');if(er)er.textContent='';document.querySelector('.gyk-big strong').innerHTML=`${money(n)} <em>so‘m</em>`}
+ if(t.id==='gykNote'&&modal?.type==='gykHandover')modal.gykNote=t.value;
+ if(t.id==='gykRec'&&modal?.type==='gykDiff'){const h=gykList().find(x=>x.id===modal.gykH);if(!h)return;const n=gykNum(t.value);modal.gykRec=n;t.value=money(n);const sh=gykNum(h.amount)-n;document.getElementById('gykShort')?.classList.toggle('hide',!(sh>0));const ss=document.getElementById('gykShortSum');if(ss)ss.textContent=money(Math.max(0,sh));const l=document.getElementById('gykDiffLabel');if(l)l.textContent=`${money(n)} qabul qilindi`}
+ if(t.id==='gykDiffNote'&&modal?.type==='gykDiff')modal.gykDiffNote=t.value;
+});
+
+/* ---- Sahifalar, ruxsat, sarlavha ---- */
+const gykStageOrig=stagePage;
+stagePage=function(v){if(v==='kassa')return gykBossPage();if(v==='myKassa')return gykMyPage();return gykStageOrig(v)};
+const gykAllowedOrig=gySaasIsAllowed;
+gySaasIsAllowed=function(page){
+ if(page==='kassa')return gykIsBoss()&&(gySaasContext.mode==='super'||gykAllowedOrig('dashboard'));
+ if(page==='myKassa')return gykIsDriver()&&gykAllowedOrig('dashboard');
+ return gykAllowedOrig(page);
+};
+const gykHeaderOrig=headerInfo;
+headerInfo=function(){
+ if(view==='kassa'||view==='myKassa')return {top:view==='kassa'?'YANGI DUNYO · BOSHLIQ':'YANGI DUNYO · HAYDOVCHI',bottom:gykToday()+(view==='kassa'?'':'')}
+ return gykHeaderOrig();
+};
+function gykPlaceDashCard(){
+ if(view!=='dashboard'||document.querySelector('.page [data-gyk-dash]'))return;
+ const card=gykIsBoss()?gykBossEntry():gykIsDriver()?gykMiniCard():'';if(!card)return;
+ const page=document.querySelector('main.page');if(!page)return;
+ const anchor=[...page.querySelectorAll('.owner-section,.ref-heading-row,section,div')].find(x=>/^Buyurtmalar bo‘limlari/.test((x.querySelector('h2')?.textContent||'').trim())&&x.querySelector('h2')===x.firstElementChild);
+ const box=document.createElement('div');box.setAttribute('data-gyk-dash','');box.innerHTML=card;
+ if(anchor&&anchor.parentElement)anchor.parentElement.insertBefore(box,anchor);else page.prepend(box);
+}
+const gykAfterOrig=gySaasAfterRender;
+gySaasAfterRender=function(){const r=gykAfterOrig.apply(this,arguments);try{gykPlaceDashCard()}catch(e){console.warn(e)}return r};
+const gykProfileOrig=profile;
+profile=function(){const html=gykProfileOrig();return gykIsDriver()?gykMiniCard()+html:html};
+/* Bot xabaridagi «Kassani ochish» / «Farq bor» tugmasi */
+setTimeout(()=>{try{
+ const q=new URLSearchParams(location.search);if(q.get('open')!=='kassa')return;
+ if(gykIsBoss()){go('kassa');const h=q.get('h');if(h&&/^[A-Za-z0-9_-]{4,24}$/.test(h)&&gykList().some(x=>x.id===h&&x.status==='pending')){modal={type:'gykDiff',gykH:h};renderModal()}}
+ else if(gykIsDriver())go('myKassa');
+}catch(e){console.warn(e)}},1200);
+(()=>{const st=document.createElement('style');st.id='gy-kassa-css';st.textContent=`
+.gyk-seg{display:flex;gap:8px}.gyk-seg button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-weight:760;font-size:.85rem}
+.gyk-seg button.on{background:#1d56c7;border-color:#1d56c7;color:#fff}.gyk-seg.two{margin:0 0 14px}
+.gyk-method{margin:0 0 14px}.gyk-who{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:.84rem;color:#5f7086;line-height:1.4}.gyk-who b{color:var(--ink)}
+.gyk-av{width:34px;height:34px;flex:none;border-radius:50%;background:var(--blue-lt);color:var(--blue);display:grid;place-items:center;font-weight:800;font-size:.85rem}
+.gyk-mini{display:flex;align-items:center;gap:12px;width:100%;margin:14px 0;padding:15px 16px;border:0;border-radius:17px;background:#12305a;color:#fff;text-align:left;box-shadow:var(--shadow)}
+.gyk-mini .ic{width:20px;height:20px;flex:none;opacity:.85}.gyk-mini-copy{flex:1;min-width:0;display:grid;gap:3px}.gyk-mini small,.gyk-hero small{display:flex;align-items:center;gap:6px;font-size:.72rem;font-weight:800;letter-spacing:.06em;opacity:.8}
+.gyk-mini small .ic,.gyk-hero small .ic{width:15px;height:15px}.gyk-mini strong{font-size:1.55rem;font-weight:830;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.gyk-mini em,.gyk-hero em,.gyk-big em{font-style:normal;font-size:.55em;opacity:.7;font-weight:700}
+.gyk-mini-note{font-size:.8rem;color:#ffd98a;font-weight:700}
+.gyk-hero{display:grid;gap:8px;margin:14px 0 10px;padding:17px;border-radius:17px;background:#12305a;color:#fff}.gyk-hero strong{font-size:2.1rem;font-weight:830;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.gyk-hero p{margin:0;font-size:.82rem;opacity:.8}
+.gyk-hero-btn{background:#fff!important;color:#12305a!important;border:0!important;margin-top:4px;min-height:46px;font-weight:760}.gyk-hero-btn:disabled{opacity:.5}
+.gyk-wait{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px;padding:11px 12px;border-radius:12px;background:rgba(255,255,255,.1);font-size:.85rem}.gyk-wait span{flex:1;min-width:150px}.gyk-wait .btn{background:transparent;color:#fff;border-color:rgba(255,255,255,.45);min-height:40px}
+.gyk-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}.gyk-tile{display:grid;gap:2px;padding:12px 14px;border:1px solid var(--line);border-radius:17px;background:var(--surface)}
+.gyk-tile small{font-size:.78rem;color:#5f7086}.gyk-tile b{font-size:1.12rem;font-weight:800;font-variant-numeric:tabular-nums}.gyk-tile span{font-size:.75rem;color:#5f7086}
+.gyk-tile.warn{background:var(--amber-bg);border-color:color-mix(in srgb,var(--amber) 30%,transparent)}.gyk-tile.warn small,.gyk-tile.warn b,.gyk-tile.warn span{color:var(--amber)}
+.gyk-label{margin:16px 2px 8px;font-size:.72rem;font-weight:800;letter-spacing:.06em;color:#5f7086}
+.gyk-list{border:1px solid var(--line);border-radius:17px;background:var(--surface);overflow:hidden}.gyk-row{display:flex;align-items:center;gap:10px;padding:11px 14px;border-top:1px solid var(--line)}.gyk-row:first-child{border-top:0}
+.gyk-row-main{flex:1;min-width:0;display:grid;gap:2px}.gyk-row-main b{font-size:.92rem;font-weight:760;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gyk-row-main small{font-size:.78rem;color:#5f7086}
+.gyk-sum{font-variant-numeric:tabular-nums;font-size:.92rem;min-width:70px;text-align:right}.gyk-sum.big{font-size:1.05rem}
+.gyk-pend{display:grid;gap:12px;padding:15px;margin-bottom:10px;border:1px solid var(--blue);border-radius:17px;background:var(--surface);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 10%,transparent)}
+.gyk-pend-head{display:flex;align-items:center;gap:12px}.gyk-pend-actions{display:flex;gap:8px}.gyk-pend-actions .btn{flex:1;min-height:46px}.gyk-pend-actions .btn.primary{flex:1.3}.gyk-note{margin:0;font-size:.84rem;color:#5f7086}
+.gyk-entry{margin:14px 0}.gyk-entry .dashboard-entry-copy{flex:1;display:grid;gap:3px}.gyk-entry strong{font-size:.98rem}.gyk-entry small{color:#5f7086;font-size:.8rem}.gyk-entry .gyk-hot{color:var(--blue)}
+.gyk-entry-ic{width:40px;height:40px;flex:none;border-radius:12px;background:var(--blue-lt);color:var(--blue);display:grid;place-items:center}
+.gyk-badge{min-width:22px;height:22px;padding:0 7px;border-radius:11px;background:var(--red);color:#fff;font-size:.75rem;font-weight:800;display:grid;place-items:center}
+.gyk-big{text-align:center;margin:2px 0 14px}.gyk-big small{font-size:.8rem;font-weight:700;color:#5f7086}.gyk-big strong{display:block;margin-top:4px;font-size:2.2rem;font-weight:830;font-variant-numeric:tabular-nums;color:var(--ink)}
+.gyk-orders{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:0 0 14px}.gyk-orders div{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;font-size:.82rem;border-top:1px solid var(--line)}.gyk-orders div:first-child{border-top:0}.gyk-orders span{color:#5f7086}
+.gyk-err{color:var(--red);font-size:.8rem;margin-top:6px;min-height:0}
+.gyk-short{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:12px 14px;border-radius:12px;background:var(--red-bg);color:var(--red)}.gyk-short.hide{display:none}.gyk-short div{display:grid;gap:2px}.gyk-short small{font-size:.8rem}
+`;document.head.appendChild(st)})();
 
 })();
 </script>
