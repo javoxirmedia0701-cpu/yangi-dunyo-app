@@ -113,6 +113,18 @@ var SDK=[['https://www.gstatic.com/firebasejs/10.12.2/','.js'],['https://cdnjs.c
 
 var tg=null;try{tg=window.Telegram&&window.Telegram.WebApp||null}catch(e){}
 var inTelegram=!!(tg&&tg.initData);
+/* ---------- APK (Android ilova) rejimi: kirish bot orqali tasdiqlanadi ---------- */
+var APK_KEY='gy_apk_session_v1';
+var isApk=!inTelegram&&(/YangiDunyoApk/i.test(navigator.userAgent||'')||!!window.GYApk);
+var apkSession=null;
+if(isApk){
+  try{var _s=JSON.parse(localStorage.getItem(APK_KEY)||'null');if(_s&&_s.user&&_s.user.id&&_s.apk&&_s.apk.sig)apkSession=_s}catch(e){}
+  if(apkSession){
+    if(!tg){window.Telegram=window.Telegram||{};window.Telegram.WebApp=window.Telegram.WebApp||{};tg=window.Telegram.WebApp}
+    try{if(!tg.initDataUnsafe||typeof tg.initDataUnsafe!=='object')tg.initDataUnsafe={};tg.initDataUnsafe.user=apkSession.user}catch(e){}
+  }
+}
+window.__gyApk=isApk;
 
 var nativeLS=null;
 try{nativeLS=window.localStorage;nativeLS.setItem('__gy_sync_probe','1');nativeLS.removeItem('__gy_sync_probe')}catch(e){nativeLS=null}
@@ -213,7 +225,7 @@ function setBase(k,v){base[k]=v;delete baseEncCache[k]}
 var STAGE_LABEL={pickup:'Olish kerak',received:'Olingan',wash:'Yuvish',dry:'Quritish',pack:'Qadoqlash',delivery:'Yetkazish',warehouse:'Ombor',ready:'Tayyor',debt:'Qarzdor'};
 var suppressNotify=false;
 function orderEvents(k,oldStr,newStr){
-  if(!CONFIG.notifyURL||!appStarted||suppressNotify||oldStr==null||newStr==null||!tg||!tg.initData)return;
+  if(!CONFIG.notifyURL||!appStarted||suppressNotify||oldStr==null||newStr==null||!canAuth())return;
   if(k.replace(TENANT_RE,'')!==ORDERS)return;
   var m=k.match(/^gy_saas_tenant_([a-z0-9-]+)::/),cid=m?m[1]:'main';
   var a=pj(oldStr),n=pj(newStr);if(!Array.isArray(a)||!Array.isArray(n))return;
@@ -232,13 +244,15 @@ function recipients(cid,stage,withLeader){
   }
   delete ids[me];return Object.keys(ids);
 }
+function authBody(o){if(tg&&tg.initData)o.initData=tg.initData;else if(apkSession)o.apk=apkSession.apk;return o}
+function canAuth(){return !!((tg&&tg.initData)||apkSession)}
 function sendNotify(cid,e){
   var o=e.o,addr=String(o.address||'').slice(0,120),phone=String(o.phone||'');
   var to=recipients(cid,o.stage,e.type==='new');if(!to.length)return;
   var text=e.type==='new'
     ?'🆕 Yangi buyurtma'+(o.id?' '+o.id:'')+'\n📍 '+addr+(phone?'\n📞 '+phone:'')+'\n🗂 '+(STAGE_LABEL[o.stage]||o.stage)
     :'📦 Buyurtma '+o.id+': '+(STAGE_LABEL[e.from]||e.from||'')+' → '+STAGE_LABEL[o.stage]+'\n📍 '+addr;
-  try{fetch(CONFIG.notifyURL,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData,ws:code,to:to,text:text})}).catch(function(){})}catch(err){}
+  try{fetch(CONFIG.notifyURL,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(authBody({ws:code,to:to,text:text}))}).catch(function(){})}catch(err){}
 }
 
 /* Ilova har safar umumiy ma'lumotni saqlaganda chaqiriladi. */
@@ -361,6 +375,11 @@ function runDeferred(){
     old.parentNode.replaceChild(s,old);
   }
 }
+function sayHello(){
+  if(!CONFIG.notifyURL||!code||!canAuth())return;
+  var k='gy_sync_hello_v1',last=pj(nGet(k));if(last&&last.ws===code&&last.id===tgId()&&Date.now()-last.at<864e5)return;
+  try{fetch(CONFIG.notifyURL.replace(/\/$/,'')+'/hello',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(authBody({ws:code}))}).then(function(r){if(r.ok)nSet(k,JSON.stringify({ws:code,id:tgId(),at:Date.now()}))}).catch(function(){})}catch(e){}
+}
 function startApp(){
   if(appStarted||appGate)return;
   var acc=resolveAccess();
@@ -368,7 +387,7 @@ function startApp(){
   if(!acc.deny&&nGet(INV_TOKEN_KEY))nSet(INV_TOKEN_KEY,null);
   if(acc.deny){appGate=true;clearTimeout(bootTimer);showDenied(acc);return}
   applyAccess(acc);
-  appStarted=true;clearTimeout(bootTimer);
+  appStarted=true;setTimeout(sayHello,3000);clearTimeout(bootTimer);
   if(active){
     // Sinxron rejimda namunaviy (demo) buyurtmalar umumiy bazaga tushmasin.
     if(rawGet(ORDERS)===null)rawSet(ORDERS,'[]');
@@ -437,7 +456,7 @@ function staffKey(cid){return cid==='main'?STAFF_KEY:'gy_saas_tenant_'+cid+'::'+
 function companyOf(cid){var saas=pj(rawGet(SAAS_KEY)),list=saas&&Array.isArray(saas.companies)?saas.companies:[];return list.filter(function(c){return c&&c.id===cid})[0]||null}
 function tgUser(){try{return tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user||null}catch(e){return null}}
 function inviteBy(t){return readInvites().filter(function(x){return x.id===t})[0]||null}
-function notifyTo(ids,text){if(!CONFIG.notifyURL||!ids.length||!tg||!tg.initData)return;setTimeout(function(){try{fetch(CONFIG.notifyURL,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData,ws:code,to:ids,text:text})}).catch(function(){})}catch(e){}},5000)}
+function notifyTo(ids,text){if(!CONFIG.notifyURL||!ids.length||!canAuth())return;setTimeout(function(){try{fetch(CONFIG.notifyURL,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(authBody({ws:code,to:ids,text:text}))}).catch(function(){})}catch(e){}},5000)}
 /* Havolani ochgan odamni ishxonaga qo'shadi. true — qo'shildi. */
 function redeemInvite(){
   var t=nGet(INV_TOKEN_KEY);if(!t||!active||!initialLoaded)return false;
@@ -493,6 +512,7 @@ function createInvite(kind,cid,role){
 function shareLink(link,text){
   var url='https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent(text);
   try{if(tg&&inTelegram&&tg.openTelegramLink){tg.openTelegramLink(url);return}}catch(e){}
+  if(isApk){openOut(url);return}
   try{if(navigator.share){navigator.share({text:text,url:link}).catch(function(){});return}}catch(e){}
   window.open(url,'_blank');
 }
@@ -635,6 +655,7 @@ function launchCode(){
   if(!raw){try{var q=new URLSearchParams(location.search);raw=q.get('ws')||q.get('tgWebAppStartParam')||''}catch(e){raw=''}}
   raw=String(raw||'');var parts=raw.split('__'),c=normCode(parts[0]),comp=(parts[1]||'').toLowerCase();
   if(!validCode(c))return '';
+  try{var ph=new URLSearchParams(location.search).get('ph');if(ph&&/^\d{9,15}$/.test(ph)&&tgId())nSet('gy_sync_tg_phone_v1',JSON.stringify({id:tgId(),phone:ph,at:Date.now()}))}catch(e){}
   if(/^i_[a-z0-9]{8,20}$/.test(comp))nSet(INV_TOKEN_KEY,comp.slice(2));
   else if(/^[a-z0-9-]{2,40}$/.test(comp))nSet(INVITE_KEY,comp);
   return c;
@@ -677,11 +698,13 @@ function showJoin(){
     '<div class="gysync-new" hidden><div class="gysync-code"><strong></strong><button type="button" class="gysync-btn secondary" data-copy>Nusxalash</button></div>'+
     '<p class="gysync-note" style="margin-top:10px">Bu kod — ishxonangiz kaliti. Uni saqlab qo‘ying va faqat o‘z xodimlaringizga yuboring.</p></div>'+
     (isSuper(tgId())?'<button class="gysync-btn ghost" type="button" data-new>Yangi ishxona kodi yaratish (Super Admin)</button>':'')+
+    (!isSuper(tgId())&&(inTelegram||isApk)?'<p style="margin-top:14px">Kod yo‘qmi? Rahbaringiz sizni telefon raqamingiz bilan qo‘shgan bo‘lsa:</p><button class="gysync-btn secondary" type="button" data-bot-phone>📱 Bot orqali raqam bilan kirish</button>':'')+
   '</form>';
   document.body.appendChild(shade);
   var form=shade.querySelector('form'),input=form.querySelector('input'),err=form.querySelector('.gysync-err'),box=form.querySelector('.gysync-new');
   var nb=form.querySelector('[data-new]');if(nb)nb.onclick=function(){var c=newCode();input.value=c;box.hidden=false;box.querySelector('strong').textContent=c;this.hidden=true;err.hidden=true};
   form.querySelector('[data-copy]').onclick=function(){copyText(input.value,this)};
+  var bp=form.querySelector('[data-bot-phone]');if(bp)bp.onclick=function(){var u=CONFIG.appLink+'?start=phone';try{if(inTelegram&&tg.openTelegramLink){tg.openTelegramLink(u);return}}catch(e){}openOut(u)};
   form.onsubmit=function(e){
     e.preventDefault();var c=normCode(input.value);
     if(!validCode(c)){err.textContent='Kod kamida 8 belgidan iborat bo‘lishi kerak (harf, raqam, “-”).';err.hidden=false;input.focus();return}
@@ -703,6 +726,7 @@ function showSheet(){
     '<p>Holat: '+(online?'internetga ulangan ✓':'internet yo‘q — o‘zgarishlar keyin yuboriladi')+(outbox.batches.length?' · yuborilishi kutilmoqda: '+outbox.batches.length:'')+'</p>'+
     (homeSupported()?'<button type="button" class="gysync-btn secondary" data-home-add>📲 Telefon ekraniga qo‘shish</button>':'')+
     (isSuper(tgId())?'<button type="button" class="gysync-btn secondary" data-backups>Zaxira nusxalari</button>':'')+
+    (isApk?'<button type="button" class="gysync-btn secondary" data-apk-logout>Hisobdan chiqish</button>':'')+
     '<button type="button" class="gysync-btn danger" data-leave>Boshqa ishxonaga o‘tish</button>'+
     '<button type="button" class="gysync-btn ghost" data-close>Yopish</button>'+
   '</div>';
@@ -711,6 +735,7 @@ function showSheet(){
   if(tg&&tg.BackButton&&inTelegram){try{tg.BackButton.onClick(close);tg.BackButton.show()}catch(e){}}
   shade.addEventListener('click',function(e){if(e.target===shade)close()});
   shade.querySelector('[data-close]').onclick=close;
+  var lo=shade.querySelector('[data-apk-logout]');if(lo)lo.onclick=function(){if(confirm('Hisobdan chiqilsinmi? Qayta kirish uchun bot orqali tasdiqlash kerak bo‘ladi.'))apkLogout()};
   shade.querySelector('[data-copy-code]').onclick=function(){copyText(code,this)};
   var cl=shade.querySelector('[data-copy-link]');if(cl)cl.onclick=function(){copyText(link,this)};
   var sh=shade.querySelector('[data-share]');if(sh)sh.onclick=function(){
@@ -841,7 +866,47 @@ function begin(){
   setInterval(tick,700);badge();
 }
 
+
+/* ---------- APK: tashqi havolalar va bot orqali kirish ekrani ---------- */
+function openOut(u){
+  try{if(window.GYApk&&window.GYApk.openExternal){window.GYApk.openExternal(u);return}}catch(e){}
+  var w=null;try{w=window.open(u,'_blank')}catch(e){}if(!w)location.href=u;
+}
+window.__gyOpenOut=openOut;
+function apkRandom(n){var A='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789',r=new Uint32Array(n),o='';try{crypto.getRandomValues(r)}catch(e){for(var i=0;i<n;i++)r[i]=Math.random()*4294967296}for(var j=0;j<n;j++)o+=A[r[j]%A.length];return o}
+function showApkLogin(){
+  var PT='gy_apk_login_pending_v1',timer=null;
+  var shade=document.createElement('div');shade.className='gysync-shade';
+  shade.innerHTML='<div class="gysync-card" style="text-align:center">'+
+    '<img src="icon-512.png" alt="" style="width:88px;height:88px;border-radius:24px;margin:0 auto 12px;display:block">'+
+    '<div class="gysync-brand">YANGI DUNYO</div><h2>Ilovaga kirish</h2>'+
+    '<p>Kirish Telegram bot orqali tasdiqlanadi. Tugmani bosing, botda «Start»ni bosing va ilovaga qayting.</p>'+
+    '<button type="button" class="gysync-btn" data-apk-login>Telegram orqali kirish</button>'+
+    '<p data-apk-status class="gysync-note" style="margin-top:12px"></p><p class="gysync-err" data-apk-err hidden></p></div>';
+  document.body.appendChild(shade);
+  var st=shade.querySelector('[data-apk-status]'),er=shade.querySelector('[data-apk-err]'),btn=shade.querySelector('[data-apk-login]');
+  function pending(){var v=String(nGet(PT)||'').split('|');return v[0]&&Date.now()-Number(v[1]||0)<15*60000?v[0]:''}
+  function poll(){
+    var t=pending();if(!t){clearInterval(timer);timer=null;st.textContent='';return}
+    fetch(CONFIG.notifyURL.replace(/\/$/,'')+'/login?t='+encodeURIComponent(t),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+      if(!d||!d.ok)return;
+      clearInterval(timer);nSet(PT,null);
+      var sess={user:d.user,apk:d.apk,ws:d.ws||'',at:Date.now()};
+      nSet(APK_KEY,JSON.stringify(sess));
+      if(d.phone)nSet('gy_sync_tg_phone_v1',JSON.stringify({id:String(d.user.id),phone:String(d.phone),at:Date.now()}));
+      if(d.ws&&validCode(normCode(d.ws)))nSet(WS_KEY,normCode(d.ws));
+      st.textContent='✅ Kirish tasdiqlandi. Ilova ochilmoqda…';setTimeout(function(){location.reload()},400);
+    }).catch(function(){st.textContent='Internetni tekshiring…'});
+  }
+  function startPoll(){if(timer)clearInterval(timer);st.textContent='Botda «Start»ni bosing, so‘ng shu ekranga qayting. Kutilmoqda…';poll();timer=setInterval(poll,2500)}
+  btn.onclick=function(){er.hidden=true;var t=apkRandom(24);nSet(PT,t+'|'+Date.now());openOut(CONFIG.appLink+'?start=login_'+t);startPoll()};
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&pending())poll()});
+  if(pending())startPoll();
+}
+function apkLogout(){nSet(APK_KEY,null);nSet('gy_sync_hello_v1',null);location.reload()}
+
 function boot(){
+  if(isApk&&!apkSession){showApkLogin();return}
   if(!CONFIG.databaseURL||!nativeLS){
     if(!CONFIG.databaseURL)console.info('[gy-sync] Firebase manzili kiritilmagan — ilova faqat shu telefonda ishlaydi.');
     tgInit();startApp();return;
@@ -852,6 +917,7 @@ function boot(){
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 
+window.__gyShowSheet=showSheet;
 window.__gySyncDebug={get state(){return {active:active,code:code,online:online,appStarted:appStarted,initialLoaded:initialLoaded,outbox:outbox,pending:Object.keys(pending),cold:Object.keys(coldPending)}},showSheet:showSheet,encTop:encTop,recon:recon,diff:diff};
 })();
 </script>
@@ -9938,6 +10004,13 @@ document.addEventListener('click',async e=>{
  try{registerEvent('delivery_released',o,{driver:who})}catch(_e){}
  render();notify('Buyurtma bo‘shatildi — endi «Olib boraman» tugmasi chiqadi','success');
 },true);
+/* APK: Sozlamalarda "Ishxona va hisob" (kod, taklif, hisobdan chiqish) */
+(()=>{const orig=render;render=function(){orig.apply(this,arguments);try{
+ if(!window.__gyApk||view!=='settings')return;const main=document.querySelector('main.page');if(!main||main.querySelector('[data-gy-apk-acc]'))return;
+ const b=document.createElement('button');b.type='button';b.className='compact-setting-row';b.dataset.gyApkAcc='1';
+ b.innerHTML=`<span class="glyph">${ic('user')}</span><span class="copy"><strong>Ishxona va hisob</strong><small>Ishxona kodi, taklif, hisobdan chiqish</small></span><span class="tail">${ic('arrow')}</span>`;
+ b.style.margin='0 0 12px';b.onclick=()=>window.__gyShowSheet?.();main.prepend(b);
+}catch(e){}}})();
 
 /* ===== Joylashuv: Olish kerak (Telegram uslubida olish) → Olingan (belgi) → Yetkazish (navigator) ===== */
 Object.assign(icons,{link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',target:'<path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="5"/>',send:'<path d="M3 11l18-8-8 18-2-8z"/>'});
@@ -10148,7 +10221,7 @@ function gylDeliveryStrip(o){
  return `<button type="button" class="gyl-strip" data-gyl-nav="${esc(o.id)}"><span class="gyl-strip-ico">${ic('send','small')}</span><span class="gyl-copy"><b>Mijoz uyiga yo‘l</b><small>Gilam olinganda saqlangan${o.location.at?' · '+esc(gylWhen(o.location)):''}</small></span><span class="gyl-strip-go">Ochish ›</span></button>`;
 }
 function gylNavUrls(l){const p=l.lat+','+l.lng;return{yandex:'https://yandex.uz/maps/?rtext=~'+encodeURIComponent(p)+'&rtt=auto',google:'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(p)+'&travelmode=driving',view:'https://www.google.com/maps?q='+encodeURIComponent(p)}}
-function gylOpenUrl(u){try{const tg=window.Telegram?.WebApp;if(tg?.openLink&&tg.initData){tg.openLink(u);return}}catch(e){}window.open(u,'_blank','noopener')}
+function gylOpenUrl(u){if(window.__gyApk&&window.__gyOpenOut){window.__gyOpenOut(u);return}try{const tg=window.Telegram?.WebApp;if(tg?.openLink&&tg.initData){tg.openLink(u);return}}catch(e){}window.open(u,'_blank','noopener')}
 function gylOpenNav(id){
  const o=orders.find(x=>x.id===id);if(!o||!gylValid(o.location))return;
  gylClose();GYL.orderId=id;GYL.mode='nav';

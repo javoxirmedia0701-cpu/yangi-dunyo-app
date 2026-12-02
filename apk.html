@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>YANGI DUNYO — ilovaga qaytish</title>
+<link rel="icon" href="favicon-64.png">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f4f6fb;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#17233d;padding:20px}
+  .card{background:#fff;border-radius:24px;box-shadow:0 18px 40px rgba(23,35,61,.08);padding:28px 22px;max-width:360px;width:100%;text-align:center}
+  img{width:84px;height:84px;border-radius:22px}
+  h1{font-size:15px;letter-spacing:.04em;margin:14px 0 4px}
+  h2{font-size:20px;margin:6px 0 10px}
+  p{color:#6b7790;font-size:14px;line-height:1.5;margin:0 0 18px}
+  a.btn{display:block;background:#2563eb;color:#fff;text-decoration:none;font-weight:700;padding:15px;border-radius:14px;font-size:15px}
+</style>
+</head>
+<body>
+<div class="card">
+  <img src="icon-512.png" alt="">
+  <h1>YANGI DUNYO</h1>
+  <h2>Kirish tasdiqlandi ✅</h2>
+  <p>Ilovaga qayting — u o‘zi ochiladi. Ochilmasa, telefoningizdagi «Yangi Dunyo» ilovasini qo‘lda oching.</p>
+  <a class="btn" id="open" href="yangidunyo://open">Ilovani ochish</a>
+</div>
+<script>
+(function(){
+  var intent='intent://open#Intent;scheme=yangidunyo;package=uz.yangidunyo.ishxona;end';
+  var isAndroid=/Android/i.test(navigator.userAgent||'');
+  var a=document.getElementById('open');
+  if(isAndroid)a.href=intent;
+  try{setTimeout(function(){location.href=a.href},300)}catch(e){}
+})();
+</script>
+</body>
+</html>
