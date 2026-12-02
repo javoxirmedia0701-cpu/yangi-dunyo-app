@@ -882,12 +882,13 @@ function showApkLogin(){
     '<div class="gysync-brand">YANGI DUNYO</div><h2>Ilovaga kirish</h2>'+
     '<p>Kirish Telegram bot orqali tasdiqlanadi. Tugmani bosing, botda «Start»ni bosing va ilovaga qayting.</p>'+
     '<button type="button" class="gysync-btn" data-apk-login>Telegram orqali kirish</button>'+
-    '<p data-apk-status class="gysync-note" style="margin-top:12px"></p><p class="gysync-err" data-apk-err hidden></p></div>';
+    '<p data-apk-status class="gysync-note" style="margin-top:12px;display:none" hidden></p><p class="gysync-err" data-apk-err hidden></p></div>';
   document.body.appendChild(shade);
+  function say(x){st.textContent=x;st.hidden=!x;st.style.display=x?"":"none"}
   var st=shade.querySelector('[data-apk-status]'),er=shade.querySelector('[data-apk-err]'),btn=shade.querySelector('[data-apk-login]');
   function pending(){var v=String(nGet(PT)||'').split('|');return v[0]&&Date.now()-Number(v[1]||0)<15*60000?v[0]:''}
   function poll(){
-    var t=pending();if(!t){clearInterval(timer);timer=null;st.textContent='';return}
+    var t=pending();if(!t){clearInterval(timer);timer=null;say('');return}
     fetch(CONFIG.notifyURL.replace(/\/$/,'')+'/login?t='+encodeURIComponent(t),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
       if(!d||!d.ok)return;
       clearInterval(timer);nSet(PT,null);
@@ -895,12 +896,13 @@ function showApkLogin(){
       nSet(APK_KEY,JSON.stringify(sess));
       if(d.phone)nSet('gy_sync_tg_phone_v1',JSON.stringify({id:String(d.user.id),phone:String(d.phone),at:Date.now()}));
       if(d.ws&&validCode(normCode(d.ws)))nSet(WS_KEY,normCode(d.ws));
-      st.textContent='✅ Kirish tasdiqlandi. Ilova ochilmoqda…';setTimeout(function(){location.reload()},400);
-    }).catch(function(){st.textContent='Internetni tekshiring…'});
+      say('✅ Kirish tasdiqlandi. Ilova ochilmoqda…');setTimeout(function(){location.reload()},400);
+    }).catch(function(){say('Internetni tekshiring…')});
   }
-  function startPoll(){if(timer)clearInterval(timer);st.textContent='Botda «Start»ni bosing, so‘ng shu ekranga qayting. Kutilmoqda…';poll();timer=setInterval(poll,2500)}
+  function startPoll(){if(timer)clearInterval(timer);say('Botda «Start»ni bosing, so‘ng shu ekranga qayting. Kutilmoqda…');poll();timer=setInterval(poll,2500)}
   btn.onclick=function(){er.hidden=true;var t=apkRandom(24);nSet(PT,t+'|'+Date.now());openOut(CONFIG.appLink+'?start=login_'+t);startPoll()};
   document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&pending())poll()});
+  window.__gyApkResume=function(){if(pending())poll()};
   if(pending())startPoll();
 }
 function apkLogout(){nSet(APK_KEY,null);nSet('gy_sync_hello_v1',null);location.reload()}
@@ -10011,6 +10013,14 @@ document.addEventListener('click',async e=>{
  b.innerHTML=`<span class="glyph">${ic('user')}</span><span class="copy"><strong>Ishxona va hisob</strong><small>Ishxona kodi, taklif, hisobdan chiqish</small></span><span class="tail">${ic('arrow')}</span>`;
  b.style.margin='0 0 12px';b.onclick=()=>window.__gyShowSheet?.();main.prepend(b);
 }catch(e){}}})();
+
+/* APK: "Dasturdan chiqish" tasdiqlanganda ilovani yopish */
+window.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest&&e.target.closest('[data-gynav="exit"]');
+  if(!b||!window.GYApk||typeof window.GYApk.exit!=='function')return;
+  e.preventDefault();e.stopImmediatePropagation();
+  try{window.GYApk.exit()}catch(_){}
+},true);
 
 /* ===== Joylashuv: Olish kerak (Telegram uslubida olish) → Olingan (belgi) → Yetkazish (navigator) ===== */
 Object.assign(icons,{link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',target:'<path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="5"/>',send:'<path d="M3 11l18-8-8 18-2-8z"/>'});
