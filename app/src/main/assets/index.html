@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Gapirgan matn bilan video</title>
+<style>
+:root{--bg:#0b0b0d;--panel:#17171b;--line:#2a2a31;--ink:#f3f3f5;--mut:#9a9aa4;--rec:#ff3b30;--acc:#ffd60a;--ok:#30d158}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button,select,.btn{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 14px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+button:focus-visible,select:focus-visible,.btn:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.4}
+header{display:flex;gap:10px;align-items:center;padding:8px 12px;flex-wrap:wrap}
+header h1{font-size:17px;margin:0;flex:1;font-weight:650;white-space:nowrap}
+label.tg{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mut)}
+label.tg input{width:20px;height:20px;accent-color:var(--acc)}
+.stage{position:relative;flex:1;min-height:200px;display:flex;align-items:center;justify-content:center;background:#000;overflow:hidden}
+#cv{max-width:100%;max-height:100%;display:block}
+.pill{position:absolute;top:10px;background:rgba(0,0,0,.6);padding:5px 11px;border-radius:999px;font-size:14px;font-variant-numeric:tabular-nums}
+#badge{left:10px;display:none;align-items:center;gap:7px}
+#badge i{width:9px;height:9px;border-radius:50%;background:var(--rec);animation:bl 1s infinite}
+@keyframes bl{50%{opacity:.2}}
+#mic{right:10px;color:var(--mut)}#mic.on{color:var(--ok)}
+#start{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;padding:24px;background:radial-gradient(circle at 50% 40%,#22222a,#000)}
+#start p{color:var(--mut);max-width:36ch;margin:0}
+#start button{background:var(--acc);color:#111;border:0;font-weight:650;padding:0 24px;min-height:52px}
+#msg{position:absolute;left:12px;right:12px;bottom:12px;background:#3a1512;border:1px solid #6d2620;color:#ffd7d3;border-radius:12px;padding:10px 12px;font-size:14px;display:none}
+.controls{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:12px;gap:10px}
+.controls .l{justify-self:start}.controls .r{justify-self:end}
+#rec{width:74px;height:74px;border-radius:50%;border:4px solid #fff;background:transparent;padding:0;display:grid;place-items:center}
+#rec span{width:56px;height:56px;border-radius:50%;background:var(--rec);transition:all .2s}
+#rec.on span{width:28px;height:28px;border-radius:7px}
+.sheet{background:var(--panel);border-top:1px solid var(--line);padding:12px 14px 16px;height:26vh;min-height:110px;overflow:auto}
+.sheet h2{font-size:13px;font-weight:600;color:var(--mut);margin:0 0 6px}
+.seg{margin:0 0 6px}.seg b{color:var(--acc);font-weight:500;font-variant-numeric:tabular-nums;margin-right:8px;font-size:13px}
+#interim{color:var(--mut);font-style:italic}
+.empty{color:var(--mut);font-size:14px}
+#result{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;flex-direction:column;gap:12px;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 14px);overflow:auto;z-index:5}
+#result video{width:100%;max-height:58vh;background:#000;border-radius:12px}
+#result .row{display:flex;flex-wrap:wrap;gap:8px}
+#result .row>*{flex:1 1 140px}
+#result .primary{background:var(--acc);color:#111;border:0;font-weight:650}
+#result h2{margin:0;font-size:18px}
+#result small{color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Gapirgan matn bilan video</h1>
+  <label class="tg"><input type="checkbox" id="aud" checked> Videoga ovoz</label>
+  <label class="tg"><input type="checkbox" id="burn" checked> Matn videoga</label>
+</header>
+
+<div class="stage">
+  <canvas id="cv" width="1280" height="720"></canvas>
+  <div class="pill" id="badge"><i></i><span id="time">00:00</span></div>
+  <div class="pill" id="mic">● mikrofon</div>
+  <div id="start">
+    <p>Kamera va mikrofonga ruxsat bering. Video yozayotganda gapirgan so‘zlaringiz ekranda matn bo‘lib chiqadi va videoning o‘ziga subtitr sifatida yoziladi.</p>
+    <button id="open">Kamerani yoqish</button>
+  </div>
+  <div id="msg"></div>
+</div>
+
+<div class="controls">
+  <button class="l" id="flip" aria-label="Kamerani almashtirish">↺ Kamera</button>
+  <button id="rec" aria-label="Yozishni boshlash" disabled><span></span></button>
+  <select class="r" id="lang" aria-label="Til">
+    <option value="uz-UZ">O‘zbekcha</option>
+    <option value="ru-RU">Русский</option>
+    <option value="en-US">English</option>
+    <option value="tr-TR">Türkçe</option>
+    <option value="kk-KZ">Қазақша</option>
+  </select>
+</div>
+
+<div class="sheet" id="sheet">
+  <h2>Gapirilgan matn</h2>
+  <div id="list"><p class="empty">Yozishni boshlang — matn shu yerda paydo bo‘ladi.</p></div>
+  <p id="interim"></p>
+</div>
+
+<div id="result">
+  <h2>Video tayyor</h2>
+  <video id="play" controls playsinline></video>
+  <small id="info"></small>
+  <div class="row">
+    <a class="btn primary" id="dlv" download>⬇ Videoni saqlash</a>
+    <a class="btn" id="dls" download>Subtitr (.srt)</a>
+    <a class="btn" id="dlt" download>Matn (.txt)</a>
+  </div>
+  <div class="row">
+    <button id="copy">Matnni nusxalash</button>
+    <button id="again">Yangi video</button>
+  </div>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const cv=$('#cv'),ctx=cv.getContext('2d');
+const vid=document.createElement('video');vid.muted=true;vid.playsInline=true;vid.setAttribute('playsinline','');
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const isAndroid=/Android/i.test(navigator.userAgent);
+const NB=window.AndroidBridge||null; // APK ichida ishlaganda native ko'prik
+let hasSpeech=!!SR;try{if(NB)hasSpeech=NB.hasSpeech()}catch(_){}
+let files={};
+let stream=null,facing='user',mr=null,chunks=[],sr=null,listening=false,recording=false;
+let t0=0,tEnd=0,timer=0,segs=[],interim='',segStart=null,lastFinal={text:'',at:0},urls=[];
+
+try{const l=localStorage.getItem('sub-lang');if(l)$('#lang').value=l}catch(_){}
+
+const showMsg=(t,ms=6000)=>{const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(showMsg.t);showMsg.t=setTimeout(()=>m.style.display='none',ms)};
+const elapsed=()=>((recording?performance.now():tEnd)-t0)/1000;
+const p2=n=>String(n).padStart(2,'0');
+const mmss=s=>p2(Math.floor(s/60))+':'+p2(Math.floor(s%60));
+const srtTime=s=>{const ms=Math.round(s*1000);return p2(Math.floor(ms/3600000))+':'+p2(Math.floor(ms/60000)%60)+':'+p2(Math.floor(ms/1000)%60)+','+String(ms%1000).padStart(3,'0')};
+
+function stopTracks(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+
+async function openCam(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){showMsg('Bu brauzer kamerani qo‘llamaydi. Chrome orqali https sahifada oching.');return false}
+  stopTracks();
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}},
+      audio:$('#aud').checked?{echoCancellation:true,noiseSuppression:true}:false});
+  }catch(e){showMsg('Kameraga ruxsat berilmadi: '+(e.message||e.name));return false}
+  vid.srcObject=stream;
+  try{await vid.play()}catch(_){}
+  $('#start').style.display='none';$('#rec').disabled=false;
+  if(!hasSpeech)showMsg(NB?'Telefonda ovozni tanish xizmati topilmadi. Google ilovasini o‘rnating yoki yangilang.':'Bu brauzerda ovozni matnga aylantirish yo‘q. Android/kompyuterda Google Chrome ishlating.',9000);
+  return true;
+}
+
+/* --- canvas: kamera + subtitr --- */
+function captionText(){
+  const t=interim.trim();
+  if(t)return t;
+  return performance.now()-lastFinal.at<3500?lastFinal.text:'';
+}
+function drawCaption(W,H){
+  const t=captionText();if(!t)return;
+  const fs=Math.round(Math.max(18,Math.min(W,H)*0.055));
+  ctx.font=`600 ${fs}px system-ui,-apple-system,Roboto,sans-serif`;
+  const maxW=W*0.86,lines=[];let line='';
+  for(const w of t.split(/\s+/)){const test=line?line+' '+w:w;if(ctx.measureText(test).width>maxW&&line){lines.push(line);line=w}else line=test}
+  if(line)lines.push(line);
+  const show=lines.slice(-2),lh=fs*1.3,pad=fs*0.5;
+  const bw=Math.min(W*0.96,Math.max(...show.map(l=>ctx.measureText(l).width))+pad*2.4);
+  const bh=show.length*lh+pad*1.4,y0=H-bh-H*0.06,x0=(W-bw)/2;
+  ctx.fillStyle='rgba(0,0,0,.62)';
+  ctx.beginPath();ctx.roundRect?ctx.roundRect(x0,y0,bw,bh,fs*0.4):ctx.rect(x0,y0,bw,bh);ctx.fill();
+  ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
+  show.forEach((l,i)=>ctx.fillText(l,W/2,y0+pad*0.7+lh*(i+0.5)));
+}
+function draw(){
+  if(vid.videoWidth){
+    if(cv.width!==vid.videoWidth||cv.height!==vid.videoHeight){cv.width=vid.videoWidth;cv.height=vid.videoHeight}
+    const W=cv.width,H=cv.height;
+    ctx.save();if(facing==='user'){ctx.translate(W,0);ctx.scale(-1,1)}
+    ctx.drawImage(vid,0,0,W,H);ctx.restore();
+    if($('#burn').checked||!recording)drawCaption(W,H);
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+/* --- ovozni matnga aylantirish --- */
+function addFinal(txt){
+  txt=txt.trim();if(!txt)return;
+  const end=elapsed(),start=segStart!==null?Math.min(segStart,end):Math.max(0,end-2);
+  segs.push({start,end:Math.max(end,start+0.8),text:txt});
+  segStart=null;lastFinal={text:txt,at:performance.now()};renderList();
+}
+window.onNativeSpeech=(type,text)=>{
+  if(!recording)return;
+  const m=$('#mic');
+  if(type==='ready')m.classList.add('on');
+  else if(type==='partial'){if(text&&segStart===null)segStart=elapsed();interim=text||'';$('#interim').textContent=interim}
+  else if(type==='final'){m.classList.remove('on');addFinal(text||interim);interim='';$('#interim').textContent=''}
+  else if(type==='error'){
+    m.classList.remove('on');
+    if(interim.trim()){addFinal(interim);interim='';$('#interim').textContent=''}
+    const c=+text;
+    if(c===9)showMsg('Mikrofonga ruxsat berilmadi. Sozlamalardan ruxsat bering.');
+    else if(c===12||c===13)showMsg('Bu til telefoningizda qo‘llanmaydi. Google ilovasini yangilang yoki boshqa til tanlang.',9000);
+    else if(c===1||c===2)showMsg('Ovozni tanish uchun internet kerak.');
+    else if(c===3)showMsg('Mikrofon band. Tepadagi “Videoga ovoz”ni o‘chirib ko‘ring.',9000);
+  }
+};
+function startSR(){
+  if(NB){if(hasSpeech){listening=true;NB.startSpeech($('#lang').value)}return}
+  if(!SR)return;
+  sr=new SR();sr.lang=$('#lang').value;sr.interimResults=true;
+  sr.continuous=!isAndroid; // Android'da continuous rejim matnni takrorlaydi
+  sr.onstart=()=>$('#mic').classList.add('on');
+  sr.onresult=e=>{
+    let im='';
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const r=e.results[i];
+      if(r.isFinal)addFinal(r[0].transcript);else im+=r[0].transcript;
+    }
+    if(im&&segStart===null)segStart=elapsed();
+    interim=im;$('#interim').textContent=im;
+  };
+  sr.onerror=e=>{
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){listening=false;showMsg('Ovozni tanishga ruxsat berilmadi.')}
+    else if(e.error==='audio-capture')showMsg('Mikrofon band. Tepadagi “Videoga ovoz”ni o‘chirib, qayta urinib ko‘ring.',9000);
+    else if(e.error==='language-not-supported'){listening=false;showMsg('Bu til shu qurilmada qo‘llanmaydi. Boshqa tilni tanlang.')}
+    else if(e.error==='network')showMsg('Ovozni tanish uchun internet kerak.');
+  };
+  sr.onend=()=>{
+    $('#mic').classList.remove('on');
+    if(interim.trim()){addFinal(interim);interim='';$('#interim').textContent=''}
+    if(listening)setTimeout(()=>{if(listening)try{sr.start()}catch(_){}},150);
+  };
+  listening=true;try{sr.start()}catch(_){}
+}
+function stopSR(){listening=false;if(NB){try{NB.stopSpeech()}catch(_){}$('#mic').classList.remove('on');return}try{sr&&sr.stop()}catch(_){}}
+
+async function saveNative(key,btn){
+  const f=files[key];if(!f)return;
+  const old=btn.textContent;
+  const err=NB.beginFile(f.name,f.blob.type||'application/octet-stream');
+  if(err){NB.toast(err);return}
+  const CH=786432;
+  try{
+    for(let o=0;o<f.blob.size;o+=CH){
+      const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(f.blob.slice(o,o+CH))});
+      if(!NB.appendChunk(b64))throw new Error('yozib bo‘lmadi');
+      btn.textContent='Saqlanmoqda… '+Math.min(100,Math.round((o+CH)/f.blob.size*100))+'%';
+    }
+    const where=NB.endFile();
+    btn.textContent='Saqlandi ✓';NB.toast('Saqlandi: '+where);
+  }catch(e){NB.toast('Saqlanmadi: '+e.message);btn.textContent=old;return}
+  setTimeout(()=>btn.textContent=old,2500);
+}
+
+function renderList(){
+  const L=$('#list');
+  if(!segs.length){L.innerHTML='<p class="empty">Yozishni boshlang — matn shu yerda paydo bo‘ladi.</p>';return}
+  L.innerHTML='';
+  for(const s of segs){const p=document.createElement('p');p.className='seg';const b=document.createElement('b');b.textContent=mmss(s.start);p.append(b,document.createTextNode(s.text));L.append(p)}
+  const sh=$('#sheet');sh.scrollTop=sh.scrollHeight;
+}
+
+/* --- yozish --- */
+function pickMime(){
+  const c=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  return window.MediaRecorder?c.find(m=>MediaRecorder.isTypeSupported(m))||'':'';
+}
+function startRec(){
+  if(!window.MediaRecorder){showMsg('Bu brauzer video yozishni qo‘llamaydi.');return}
+  segs=[];interim='';segStart=null;lastFinal={text:'',at:0};renderList();$('#interim').textContent='';
+  const out=cv.captureStream(30);
+  stream.getAudioTracks().forEach(t=>out.addTrack(t));
+  const mime=pickMime();
+  try{mr=new MediaRecorder(out,mime?{mimeType:mime,videoBitsPerSecond:4e6}:{})}catch(e){showMsg('Yozib bo‘lmadi: '+e.message);return}
+  chunks=[];mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  mr.onstop=finish;mr.start(1000);
+  t0=performance.now();recording=true;startSR();
+  $('#rec').classList.add('on');$('#rec').setAttribute('aria-label','To‘xtatish');
+  $('#badge').style.display='flex';$('#flip').disabled=true;$('#lang').disabled=true;$('#aud').disabled=true;
+  timer=setInterval(()=>$('#time').textContent=mmss(elapsed()),250);
+}
+function stopRec(){
+  tEnd=performance.now();
+  if(interim.trim()){addFinal(interim);interim='';$('#interim').textContent=''}
+  recording=false;stopSR();clearInterval(timer);
+  try{mr.stop()}catch(_){}
+  $('#rec').classList.remove('on');$('#rec').setAttribute('aria-label','Yozishni boshlash');
+  $('#badge').style.display='none';$('#flip').disabled=false;$('#lang').disabled=false;$('#aud').disabled=false;
+}
+function finish(){
+  urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+  const type=(mr.mimeType||'video/webm').split(';')[0],ext=type.includes('mp4')?'mp4':'webm';
+  const stamp=new Date(),name='video_'+stamp.getFullYear()+p2(stamp.getMonth()+1)+p2(stamp.getDate())+'_'+p2(stamp.getHours())+p2(stamp.getMinutes());
+  const vb=new Blob(chunks,{type});
+  const srt=segs.map((s,i)=>`${i+1}\n${srtTime(s.start)} --> ${srtTime(s.end)}\n${s.text}\n`).join('\n');
+  const txt=segs.map(s=>s.text).join(' ');
+  const mk=(b)=>{const u=URL.createObjectURL(b);urls.push(u);return u};
+  files={v:{blob:vb,name:name+'.'+ext},s:{blob:new Blob([srt],{type:'application/x-subrip'}),name:name+'.srt'},t:{blob:new Blob([txt],{type:'text/plain'}),name:name+'.txt'}};
+  const vu=mk(vb);
+  $('#play').src=vu;
+  $('#dlv').href=vu;$('#dlv').download=name+'.'+ext;
+  $('#dls').href=mk(new Blob([srt],{type:'text/plain'}));$('#dls').download=name+'.srt';
+  $('#dlt').href=mk(new Blob([txt],{type:'text/plain'}));$('#dlt').download=name+'.txt';
+  $('#info').textContent=`${mmss((tEnd-t0)/1000)} · ${(vb.size/1048576).toFixed(1)} MB · ${ext.toUpperCase()} · ${segs.length} ta gap`;
+  $('#result').style.display='flex';
+}
+
+/* --- tugmalar --- */
+$('#open').addEventListener('click',openCam);
+$('#rec').addEventListener('click',()=>recording?stopRec():startRec());
+$('#flip').addEventListener('click',async()=>{facing=facing==='user'?'environment':'user';if(stream)await openCam()});
+$('#aud').addEventListener('change',()=>{if(stream)openCam()});
+$('#lang').addEventListener('change',e=>{try{localStorage.setItem('sub-lang',e.target.value)}catch(_){}});
+$('#again').addEventListener('click',()=>{$('#result').style.display='none';$('#play').pause()});
+[['#dlv','v'],['#dls','s'],['#dlt','t']].forEach(([id,k])=>$(id).addEventListener('click',e=>{if(NB){e.preventDefault();saveNative(k,e.currentTarget)}}));
+$('#copy').addEventListener('click',async()=>{
+  const t=segs.map(s=>s.text).join(' ');
+  try{if(NB)NB.copy(t);else await navigator.clipboard.writeText(t);$('#copy').textContent='Nusxalandi ✓'}catch(_){$('#copy').textContent='Nusxalab bo‘lmadi'}
+  setTimeout(()=>$('#copy').textContent='Matnni nusxalash',2000);
+});
+}
+</script>
+</body>
+</html>
