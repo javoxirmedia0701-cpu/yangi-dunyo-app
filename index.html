@@ -10715,6 +10715,69 @@ setTimeout(()=>{try{
 .gyk-short{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:12px 14px;border-radius:12px;background:var(--red-bg);color:var(--red)}.gyk-short.hide{display:none}.gyk-short div{display:grid;gap:2px}.gyk-short small{font-size:.8rem}
 `;document.head.appendChild(st)})();
 
+
+// ===== Olish kerak: buyurtma izohlari (yozishma) =====
+(function gyNotesInit(){
+const QUICK=['Yo‘ldaman','Telefonni olmadi','Manzil topilmadi','Yetib keldim'];
+const st=document.createElement('style');st.textContent=`
+.gyn-row{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;margin:0 0 10px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--ink);font:inherit;font-size:.82rem;text-align:left;cursor:pointer}
+.gyn-row svg{width:18px;height:18px;flex:none;stroke:var(--muted)}
+.gyn-row .gyn-txt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.gyn-row .gyn-empty{color:var(--muted);font-weight:600}
+.gyn-row .gyn-count{min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:.72rem;font-weight:800}
+#gynRoot{position:fixed;inset:0;z-index:9999;display:none}
+#gynRoot.is-open{display:block}
+#gynRoot .gyn-back{position:absolute;inset:0;background:rgba(16,24,40,.45)}
+#gynRoot .gyn-sheet{position:absolute;left:0;right:0;bottom:0;max-height:92vh;display:flex;flex-direction:column;background:var(--bg);border-radius:23px 23px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.2);overflow:hidden;max-width:560px;margin:0 auto}
+.gyn-head{display:flex;align-items:flex-start;gap:12px;padding:14px 18px 12px;background:var(--surface);border-bottom:1px solid var(--line)}
+.gyn-head b{display:block;font-size:1.05rem;color:var(--ink)}.gyn-head span{display:block;font-size:.8rem;color:var(--muted);margin-top:2px}
+.gyn-head>div{flex:1;min-width:0}
+.gyn-x{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:18px;cursor:pointer}
+.gyn-list{flex:1;overflow-y:auto;padding:14px 16px;display:grid;gap:10px;align-content:start;min-height:160px}
+.gyn-empty-state{text-align:center;color:var(--muted);font-size:.85rem;padding:28px 10px}
+.gyn-msg{display:flex;gap:8px;align-items:flex-end}.gyn-msg.me{flex-direction:row-reverse}
+.gyn-ava{width:30px;height:30px;border-radius:50%;background:var(--blue-lt);color:var(--blue);display:grid;place-items:center;font-weight:800;font-size:.8rem;flex:none}
+.gyn-bub{max-width:78%;padding:9px 12px;border-radius:16px 16px 16px 5px;background:var(--surface);border:1px solid var(--line);color:var(--ink);font-size:.9rem;line-height:1.4;word-break:break-word}
+.gyn-msg.me .gyn-bub{background:var(--blue);border-color:var(--blue);color:#fff;border-radius:16px 16px 5px 16px}
+.gyn-by{display:block;font-size:.72rem;font-weight:800;color:var(--muted);margin-bottom:2px}.gyn-msg.me .gyn-by{display:none}
+.gyn-time{display:block;font-size:.68rem;opacity:.7;text-align:right;margin-top:3px}
+.gyn-foot{background:var(--surface);border-top:1px solid var(--line);padding:10px 16px calc(14px + env(safe-area-inset-bottom))}
+.gyn-quick{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:10px}
+.gyn-chip{flex:none;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:.82rem;font-weight:600;cursor:pointer}
+.gyn-form{display:flex;gap:8px;align-items:center}
+.gyn-form input{flex:1;min-width:0;height:46px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit;font-size:16px;background:var(--surface);color:var(--ink)}
+.gyn-send{width:46px;height:46px;border-radius:12px;border:0;background:var(--blue);color:#fff;font-size:18px;cursor:pointer;flex:none}
+`;document.head.appendChild(st);
+const root=document.createElement('div');root.id='gynRoot';document.body.appendChild(root);
+let openId=null;
+const ico='<svg viewBox="0 0 24 24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>';
+const list=o=>Array.isArray(o.comments)?o.comments.filter(c=>c&&typeof c.text==='string'):[];
+const hm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+function row(o){const c=list(o),last=c[c.length-1];
+ return `<button type="button" class="gyn-row" data-gyn-open="${esc(o.id)}" aria-label="Izohlar">${ico}${last?`<span class="gyn-txt">${esc(last.by)}: ${esc(last.text)}</span><span class="gyn-count">${c.length}</span>`:'<span class="gyn-txt gyn-empty">Izoh yozish</span>'}</button>`}
+const prevMeta=gyPickupMeta;
+gyPickupMeta=function(o){return prevMeta(o)+row(o)};
+function paint(keepInput){const o=orders.find(x=>x.id===openId);if(!o){close();return}
+ const c=list(o),me=gyxCurrentDriver(),val=keepInput?(document.getElementById('gynInput')?.value||''):'';
+ const msgs=c.length?c.map(m=>{const mine=m.byId&&(m.byId===me.id||m.byId===me.legacyId);return `<div class="gyn-msg${mine?' me':''}"><span class="gyn-ava">${esc((m.by||'?').trim().charAt(0).toUpperCase())}</span><div class="gyn-bub"><span class="gyn-by">${esc(m.by||'Xodim')}</span>${esc(m.text)}<span class="gyn-time">${hm(m.at||Date.now())}</span></div></div>`}).join(''):'<div class="gyn-empty-state">Hozircha izoh yo‘q. Birinchi bo‘lib yozing.</div>';
+ root.innerHTML=`<div class="gyn-back" data-gyn-close="1"></div><section class="gyn-sheet" role="dialog" aria-modal="true" aria-label="Izohlar"><div class="gyn-head"><div><b>${c.length?c.length+' ta izoh':'Izohlar'}</b><span>Olish kerak · ${esc(o.address)}</span></div><button type="button" class="gyn-x" data-gyn-close="1" aria-label="Yopish">✕</button></div><div class="gyn-list" id="gynList">${msgs}</div><div class="gyn-foot"><div class="gyn-quick">${QUICK.map(q=>`<button type="button" class="gyn-chip" data-gyn-quick="${esc(q)}">${esc(q)}</button>`).join('')}</div><form class="gyn-form" id="gynForm"><input id="gynInput" maxlength="300" placeholder="Izoh yozing…" autocomplete="off" enterkeyhint="send" value="${esc(val)}"><button type="submit" class="gyn-send" aria-label="Yuborish">➤</button></form></div></section>`;
+ const l=document.getElementById('gynList');if(l)l.scrollTop=l.scrollHeight}
+function open(id){openId=id;root.classList.add('is-open');document.body.style.overflow='hidden';paint(false)}
+function close(){openId=null;root.classList.remove('is-open');root.innerHTML='';document.body.style.overflow='';try{render()}catch(_){}}
+function add(text){text=String(text||'').trim().slice(0,300);if(!text)return;const o=orders.find(x=>x.id===openId);if(!o)return;
+ const me=gyxCurrentDriver(),prev=o.comments,arr=list(o).slice(-199);
+ o.comments=[...arr,{id:'n'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),by:me.name||'Xodim',byId:me.id,text,at:Date.now()}];
+ if(!persist()){o.comments=prev;return}
+ paint(false);const i=document.getElementById('gynInput');if(i)i.focus({preventScroll:true})}
+document.addEventListener('click',e=>{
+ const op=e.target.closest('[data-gyn-open]');if(op){e.preventDefault();e.stopPropagation();open(op.dataset.gynOpen);return}
+ if(e.target.closest('[data-gyn-close]')&&openId){e.preventDefault();close();return}
+ const q=e.target.closest('[data-gyn-quick]');if(q&&openId){e.preventDefault();add(q.dataset.gynQuick)}
+},true);
+document.addEventListener('submit',e=>{if(e.target.id!=='gynForm')return;e.preventDefault();add(document.getElementById('gynInput').value)},true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&openId)close()});
+})();
+
 })();
 </script>
 
