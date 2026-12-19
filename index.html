@@ -6277,7 +6277,7 @@ function gyDeliveryPickupCard(o,inProfile=false){
 }
 function pickup(){
   const arr=filtered('pickup').filter(o=>matches(o,search));
-  return `${titleBlock('Buyurtmalar','Operator buyurtmani qo‘shadi, haydovchi 👍 bilan olishini bildiradi.')}${searchBox('search','Manzil yoki telefon orqali qidirish',search)}${arr.length?`<div class="gyx-list">${arr.map(o=>`<article class="gyx-order gy-iconless"><div class="gyx-order-head"><div class="gyx-main"><div class="gyx-contact-block"><div class="gyx-address">${esc(o.address)}</div><div class="gyx-phone">${ic('phone','small')}${gyxPhone(o)}</div></div></div><div class="gyx-side"><span class="gyx-count-badge">${Number.isInteger(o.pickupQty)&&o.pickupQty>0?`${o.pickupQty} ta`:''}</span><button type="button" class="gyx-mini-menu" data-action="pickupMenu" data-id="${o.id}" aria-label="Qo‘shimcha amallar"><span class="gyx-dots" aria-hidden="true">⋮</span></button></div></div>${gyPickupMeta(o)}<div class="gyx-driver-box">${gyxDriverVisual(o)}</div><div class="gyx-order-actions">${gyxPickupCall(o)}${btn('thumb',gyxCurrentReacted(o)?'Belgini qaytarish':'Olaman','thumb',gyxCurrentReacted(o)?'secondary':'outline',`data-id="${o.id}"`)}${btn('openItems','Gilam olindi','package','primary',`data-id="${o.id}"`)}</div></article>`).join('')}</div>`:gyEmptyFor('pickup',search)}<div class="section-title" id="newOrder"><h2>Yangi buyurtma</h2></div><div class="card"><div class="gy-section-form"><section class="gy-section-card"><div class="field"><div class="gy-field-head"><label for="newPhone">Raqam</label></div><div class="gy-phone-split"><div class="gy-phone-prefix" aria-hidden="true">${ic('phone','small')}</div><input id="newPhoneVisible" class="gy-phone-local" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="40" placeholder="+998 90 123 45 67" aria-label="Telefon raqami" autocapitalize="off" spellcheck="false"  enterkeyhint="next"><input id="newPhone" type="hidden" value=""></div><div id="customerSuggestions" class="customer-suggest" aria-live="polite"></div><small>Oldingi mijozni topish uchun raqamning kamida 4 ta raqamini kiriting.</small></div><div class="field"><div class="gy-field-head"><label for="newAddress">Manzil *</label></div><div class="gy-address-icon-field"><span aria-hidden="true">${ic('pin','small')}</span><input id="newAddress" placeholder="Manzil: Chorsu, 12-uy" autocomplete="street-address"  inputmode="text" enterkeyhint="done"></div></div></section><button type="button" class="btn primary full" data-action="addOrder">${ic('check','small')} Saqlash</button></div></div>`;
+  return `${titleBlock('Buyurtmalar','Operator buyurtmani qo‘shadi, haydovchi «Olaman» bosib oladi.')}${searchBox('search','Manzil yoki telefon orqali qidirish',search)}${gypListHtml(arr)}<div class="section-title" id="newOrder"><h2>Yangi buyurtma</h2></div><div class="card"><div class="gy-section-form"><section class="gy-section-card"><div class="field"><div class="gy-field-head"><label for="newPhone">Raqam</label></div><div class="gy-phone-split"><div class="gy-phone-prefix" aria-hidden="true">${ic('phone','small')}</div><input id="newPhoneVisible" class="gy-phone-local" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="40" placeholder="+998 90 123 45 67" aria-label="Telefon raqami" autocapitalize="off" spellcheck="false"  enterkeyhint="next"><input id="newPhone" type="hidden" value=""></div><div id="customerSuggestions" class="customer-suggest" aria-live="polite"></div><small>Oldingi mijozni topish uchun raqamning kamida 4 ta raqamini kiriting.</small></div><div class="field"><div class="gy-field-head"><label for="newAddress">Manzil *</label></div><div class="gy-address-icon-field"><span aria-hidden="true">${ic('pin','small')}</span><input id="newAddress" placeholder="Manzil: Chorsu, 12-uy" autocomplete="street-address"  inputmode="text" enterkeyhint="done"></div></div></section><button type="button" class="btn primary full" data-action="addOrder">${ic('check','small')} Saqlash</button></div></div>`;
 }
 function received(){
   const arr=filtered('received').filter(o=>matches(o,search));
@@ -10776,6 +10776,140 @@ document.addEventListener('click',e=>{
 },true);
 document.addEventListener('submit',e=>{if(e.target.id!=='gynForm')return;e.preventDefault();add(document.getElementById('gynInput').value)},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&openId)close()});
+})();
+
+
+// ===== Olish kerak: yangi kartalar (Bo‘sh / Band / Keyin), ⋯ menyu, ko‘chirish, SMS =====
+let gypTab='free';
+const gypNow=()=>new Date();
+const gypHM=d=>String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+function gypRole(){try{if(typeof gyCanRelease==='function'&&gyCanRelease())return 'manager';const me=gyMe();const row=me&&(Array.isArray(gyStaffRows)?gyStaffRows:[]).find(m=>m&&String(m.telegramId||'')===me.id);if(row&&(row.role==='operator'||row.role==='admin'))return 'manager'}catch(_e){}return 'driver'}
+function gypOwner(o){const l=gyxDriverList(o);return l[0]||null}
+function gypMine(o){const d=gyxCurrentDriver();return gyxDriverList(o).some(r=>r.id===d.id||r.id===d.legacyId||(r.id==='legacy'&&r.name===d.name))}
+function gypLater(o){const p=o.pickupLater;if(!p||!validDate(p.date))return null;const today=dateKey();if(p.date>today)return p;if(p.date===today&&p.time&&p.time>gypHM(gypNow()))return p;return null}
+function gypBucket(o){if(gypLater(o))return 'later';return gypOwner(o)?'taken':'free'}
+const GYP_ICON={
+ truck:'<path d="M3 6h11v9H3zM14 9h4l3 3v3h-7z"/><circle cx="7.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ sms:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+ check:'<path d="M5 12.5l4.5 4.5L19 7"/>',
+ x:'<path d="M6 6l12 12M18 6L6 18"/>',
+ cal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+ user:'<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+ edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+ trash:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+ pkg:'<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>'
+};
+const gypIc=(n,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GYP_ICON[n]||''}</svg>`;
+function gypBadge(txt,tone,icon){return `<span class="gyp-badge is-${tone}">${gypIc(icon,14)}${esc(txt)}</span>`}
+function gypWaitMin(o){const t=o.createdAt;return Number.isFinite(t)?Math.max(0,Math.round((Date.now()-t)/60000)):null}
+function gypWaitText(m){if(m==null)return '';if(m<60)return m+' daq';const h=Math.floor(m/60);return h<24?h+' soat':Math.floor(h/24)+' kun'}
+function gypLaterText(p){const t=dateKey();const d=new Date(p.date+'T00:00:00'),tm=new Date(t+'T00:00:00');const diff=Math.round((d-tm)/864e5);const w=diff===0?'Bugun':diff===1?'Ertaga':new Intl.DateTimeFormat('uz-UZ',{day:'numeric',month:'short'}).format(d);return w+(p.time?' · '+p.time:'')}
+function gypSmsBtn(o){const n=Number(o.pickupSms?.count)||0;const tone=n>=3?'amber':n>0?'green':'';return `<button type="button" class="gyp-sms ${tone?'is-'+tone:''}" data-gyp="sms" data-id="${esc(o.id)}" aria-label="SMS yuborish${n?' ('+n+' marta yuborilgan)':''}">${n===1?gypIc('check',20):n>=2?`<b>${n}</b>`:gypIc('sms',20)}</button>`}
+function gypCard(o){
+ const b=gypBucket(o),owner=gypOwner(o),mine=gypMine(o),role=gypRole(),p=o.pickupLater;
+ const badges=[];
+ if(b==='taken')badges.push(gypBadge('Band · '+(owner.name||'Haydovchi').split(' ')[0],mine?'blue':'muted','truck'));
+ if(b==='later'&&p)badges.push(gypBadge(gypLaterText(p),'amber','clock'));
+ else if(b==='free'){const m=gypWaitMin(o);if(m!=null)badges.push(gypBadge('Kutmoqda · '+gypWaitText(m),m>=30?'amber':'muted','clock'));if(p&&validDate(p.date))badges.push(gypBadge(gypLaterText({date:dateKey(),time:p.time}),'muted','clock'))}
+ const showMenu=role==='manager'||b!=='taken'||mine;
+ let primary='';
+ if(b==='taken'&&mine)primary=`<button type="button" class="btn primary gyp-main" data-action="openItems" data-id="${esc(o.id)}">${ic('package','small')}Olindi</button>`;
+ else if(b==='taken')primary=`<span class="gyp-main gyp-busy">${gypIc('truck',18)}${esc((owner.name||'Haydovchi').split(' ')[0])} olyapti</span>`;
+ else primary=`<button type="button" class="btn primary gyp-main" data-gyp="take" data-id="${esc(o.id)}">${gypIc('truck',18)}Olaman</button>`;
+ return `<article class="gyx-order gy-iconless gyp-card"><div class="gyx-order-head"><div class="gyx-main"><div class="gyx-contact-block"><div class="gyx-address">${esc(o.address)}</div><div class="gyx-phone">${ic('phone','small')}${gyxPhone(o)}</div></div></div><div class="gyx-side"><span class="gyx-count-badge">${Number.isInteger(o.pickupQty)&&o.pickupQty>0?`${o.pickupQty} ta`:''}</span>${showMenu?`<button type="button" class="gyx-mini-menu" data-gyp="menu" data-id="${esc(o.id)}" aria-label="Qo‘shimcha amallar"><span class="gyx-dots" aria-hidden="true">⋮</span></button>`:''}</div></div>${badges.length?`<div class="gyp-badges">${badges.slice(0,2).join('')}</div>`:''}${gyPickupMeta(o)}<div class="gyp-actions">${gyxPickupCall(o)}${gypSmsBtn(o)}${primary}</div></article>`}
+function gypListHtml(arr){
+ const g={free:[],taken:[],later:[]};arr.forEach(o=>g[gypBucket(o)].push(o));
+ if(!g[gypTab].length&&gypTab!=='free'&&!arr.length)gypTab='free';
+ const tab=(k,t)=>`<button type="button" class="gyp-tab${gypTab===k?' is-on':''}" data-gyp="tab" data-tab="${k}">${t}<i>${g[k].length}</i></button>`;
+ const body=g[gypTab].length?`<div class="gyx-list">${g[gypTab].map(gypCard).join('')}</div>`:`<div class="gyp-empty">${gypTab==='free'?'Bo‘sh buyurtma yo‘q':gypTab==='taken'?'Band buyurtma yo‘q':'Keyinga qoldirilgan buyurtma yo‘q'}</div>`;
+ return `<div class="gyp-tabs" role="tablist">${tab('free','Bo‘sh')}${tab('taken','Band')}${tab('later','Keyin')}</div>${arr.length?body:gyEmptyFor('pickup',search)}`}
+(function gypInit(){
+ const st=document.createElement('style');st.textContent=`
+.gyp-tabs{display:flex;gap:4px;padding:4px;border-radius:13px;background:var(--soft);margin:0 0 12px}
+.gyp-tab{flex:1;min-height:40px;border:0;border-radius:10px;background:transparent;color:var(--muted);font:inherit;font-size:.84rem;font-weight:700;display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer}
+.gyp-tab i{font-style:normal;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--surface);color:var(--ink);display:grid;place-items:center;font-size:.72rem;font-weight:800}
+.gyp-tab.is-on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(16,24,40,.12)}
+.gyp-empty{padding:34px 12px;text-align:center;color:var(--muted);font-size:.9rem;font-weight:600}
+.gyp-badges{display:flex;flex-wrap:wrap;gap:6px;padding:0 20px 10px}
+.gyp-badge{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:999px;font-size:.74rem;font-weight:700;background:var(--soft);color:var(--muted)}
+.gyp-badge.is-blue{background:var(--blue-lt);color:var(--blue)}.gyp-badge.is-amber{background:#fff5df;color:#a36614}.gyp-badge.is-green{background:var(--green-bg);color:var(--green)}
+html[data-theme="dark"] .gyp-badge.is-amber{background:#3a2c10;color:#f0c36d}
+.gyp-actions{display:flex;gap:8px;align-items:stretch;padding:0 20px 18px}
+.gyp-actions .gyx-call-btn,.gyp-actions .gyx-call-disabled{flex:none}
+.gyp-sms{flex:none;width:46px;min-height:46px;border-radius:12px;border:0;background:var(--blue-lt);color:var(--blue);display:grid;place-items:center;cursor:pointer;font:inherit}
+.gyp-sms b{font-size:1rem}.gyp-sms.is-green{color:var(--green);background:var(--green-bg)}.gyp-sms.is-amber{color:#a36614;background:#fff5df}
+.gyp-main{flex:1;min-height:46px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:12px}
+.gyp-busy{background:var(--soft);color:var(--muted);font-size:.84rem;font-weight:700}
+#gypRoot{position:fixed;inset:0;z-index:9998;display:none}#gypRoot.is-open{display:block}
+#gypRoot .gyp-back{position:absolute;inset:0;background:rgba(16,24,40,.45)}
+#gypRoot .gyp-sheet{position:absolute;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;max-height:90vh;overflow-y:auto;background:var(--surface);border-radius:23px 23px 0 0;padding:10px 18px calc(18px + env(safe-area-inset-bottom));display:grid;gap:10px;color:var(--ink)}
+.gyp-grab{width:40px;height:4px;border-radius:2px;background:var(--line);justify-self:center}
+.gyp-sheet h3{margin:4px 0 0;font-size:1.1rem;color:var(--navy)}.gyp-sheet .gyp-sub{margin:-6px 0 2px;font-size:.84rem;color:var(--muted)}
+.gyp-mi{display:flex;align-items:center;gap:12px;min-height:50px;padding:0 12px;border:0;border-radius:12px;background:transparent;color:var(--ink);font:inherit;font-size:.95rem;font-weight:600;text-align:left;width:100%;cursor:pointer}
+.gyp-mi:active{background:var(--soft)}.gyp-mi.is-red{color:#bd3c43}.gyp-mi small{display:block;font-size:.74rem;color:var(--muted);font-weight:600}
+.gyp-days{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0}
+.gyp-day{flex:none;width:56px;height:64px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;display:grid;place-items:center;align-content:center;gap:2px;cursor:pointer}
+.gyp-day small{font-size:.7rem;color:var(--muted);font-weight:700}.gyp-day b{font-size:1.1rem}
+.gyp-day.is-on,.gyp-hour.is-on{background:var(--blue);border-color:var(--blue);color:#fff}.gyp-day.is-on small{color:#fff}
+.gyp-hours{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.gyp-hour{height:42px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+.gyp-lab{font-size:.74rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-top:4px}
+.gyp-sheet input[type=date],.gyp-sheet textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;font-size:16px;background:var(--surface);color:var(--ink)}
+.gyp-sheet textarea{min-height:84px;resize:vertical}
+.gyp-btns{display:flex;gap:10px}.gyp-btns .btn{flex:1;min-height:48px}
+.gyp-tpl{display:flex;flex-wrap:wrap;gap:8px}.gyp-chip{height:38px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:.84rem;font-weight:600;cursor:pointer}
+.gyp-chip.is-on{border-color:var(--blue);background:var(--blue-lt);color:var(--blue)}
+`;document.head.appendChild(st);
+ const root=document.createElement('div');root.id='gypRoot';document.body.appendChild(root);
+ let ctx=null;
+ const sheetHtml=inner=>`<div class="gyp-back" data-gyp="close"></div><section class="gyp-sheet" role="dialog" aria-modal="true"><span class="gyp-grab"></span>${inner}</section>`;
+ const show=inner=>{root.innerHTML=sheetHtml(inner);root.classList.add('is-open');document.body.style.overflow='hidden'};
+ const hide=()=>{ctx=null;root.classList.remove('is-open');root.innerHTML='';document.body.style.overflow=''};
+ const ord=id=>orders.find(x=>x.id===id&&x.stage==='pickup');
+ function save(o,mut,msg){const snap=JSON.stringify({d:o.driverReactions,dr:o.driver,l:o.pickupLater,s:o.pickupSms});mut();if(!persist()){const s=JSON.parse(snap);o.driverReactions=s.d;o.driver=s.dr;o.pickupLater=s.l;o.pickupSms=s.s;return false}hide();render();if(msg)notify(msg,'success');return true}
+ function take(o){if(gypOwner(o)&&!gypMine(o))return notify('Buyurtmani boshqa haydovchi olgan','error');const d=gyxCurrentDriver();save(o,()=>{o.driverReactions=[{id:d.id,name:d.name,avatar:d.avatar||null}];o.driver=d.name;if(o.pickupLater&&!gypLater(o))delete o.pickupLater;try{registerEvent('pickup_claimed',o,{driver:d.name})}catch(_e){}},'Buyurtma sizga biriktirildi');gypTab='taken';render()}
+ function release(o,msg){save(o,()=>{o.driverReactions=[];o.driver='';try{registerEvent('pickup_released',o,{})}catch(_e){}},msg||'Buyurtma umumiy ro‘yxatga qaytdi');gypTab='free';render()}
+ function menu(o){const role=gypRole(),b=gypBucket(o),mine=gypMine(o);let it='';
+  const mi=(a,ic,t,sub,red)=>`<button type="button" class="gyp-mi${red?' is-red':''}" data-gyp="${a}" data-id="${esc(o.id)}">${gypIc(ic,20)}<span>${t}${sub?`<small>${sub}</small>`:''}</span></button>`;
+  if(role==='manager'){if(b==='taken')it+=mi('unassign','user','Haydovchini olib tashlash');it+=mi('later','cal','Boshqa kunga ko‘chirish')+mi('edit','edit','Tahrirlash')+mi('cancel','x','Buyurtmani bekor qilish')+mi('del','trash','O‘chirish','Faqat rahbar',true)}
+  else{if(b==='taken'&&mine)it+=mi('release','user','Olmayman','Buyurtma umumiy ro‘yxatga qaytadi');it+=mi('later','cal','Boshqa kunga ko‘chirish')+mi('cancel','x','Mijoz bekor qildi',null,true)}
+  ctx={id:o.id};show(`<h3>Qo‘shimcha amallar</h3><p class="gyp-sub">${esc(o.address)}</p>${it}`)}
+ function laterSheet(o){const base=new Date();const days=Array.from({length:7},(_,i)=>{const d=new Date(base);d.setDate(d.getDate()+i+(i===0?0:0));return d});
+  const tomorrow=new Date(base);tomorrow.setDate(tomorrow.getDate()+1);ctx={id:o.id,date:uzDate(tomorrow),time:'10:00'};
+  const wd=['Yak','Du','Se','Chor','Pay','Ju','Sha'];
+  const dh=days.slice(1).map(d=>{const k=uzDate(d);return `<button type="button" class="gyp-day${k===ctx.date?' is-on':''}" data-gyp="day" data-v="${k}"><small>${wd[d.getDay()]}</small><b>${d.getDate()}</b></button>`}).join('');
+  const hh=['09:00','10:00','11:00','12:00','14:00','15:00','16:00','17:00'].map(t=>`<button type="button" class="gyp-hour${t===ctx.time?' is-on':''}" data-gyp="hour" data-v="${t}">${t}</button>`).join('');
+  show(`<h3>Boshqa kunga ko‘chirish</h3><p class="gyp-sub">Buyurtma hech kimga biriktirilmaydi, hamma ko‘radi. Yaqin haydovchi oladi.</p><div class="gyp-lab">Kun</div><div class="gyp-days">${dh}</div><div class="gyp-lab">Soat</div><div class="gyp-hours">${hh}</div><div class="gyp-lab">Boshqa sana</div><input type="date" id="gypDate" min="${dateKey()}"><div class="gyp-btns"><button type="button" class="btn outline" data-gyp="close">Bekor qilish</button><button type="button" class="btn primary" data-gyp="later-save">Ko‘chirish</button></div>`)}
+ const TPL=['Haydovchi yo‘lda, 15 daqiqada yetib boradi.','Iltimos, buyumlarni tayyorlab qo‘ying.','Siz bilan bog‘lana olmadik, qo‘ng‘iroq qiling.'];
+ function smsSheet(o){ctx={id:o.id,tpl:0};const n=Number(o.pickupSms?.count)||0;
+  show(`<h3>SMS yuborish</h3><p class="gyp-sub">${esc(o.phone||'')}${n?` · ${n} marta yuborilgan`:''}</p><div class="gyp-tpl">${TPL.map((t,i)=>`<button type="button" class="gyp-chip${i===0?' is-on':''}" data-gyp="tpl" data-v="${i}">${esc(t.split(',')[0].split('.')[0])}</button>`).join('')}</div><textarea id="gypSmsText" maxlength="300">${esc(TPL[0])}</textarea><div class="gyp-btns"><button type="button" class="btn outline" data-gyp="close">Yopish</button><button type="button" class="btn primary" data-gyp="sms-send">Yuborish</button></div>`)}
+ document.addEventListener('click',async e=>{
+  const t=e.target.closest('[data-gyp]');if(!t)return;const a=t.dataset.gyp;e.preventDefault();e.stopPropagation();
+  if(a==='tab'){gypTab=t.dataset.tab;render();return}
+  if(a==='close'){hide();return}
+  const id=t.dataset.id||ctx?.id,o=id&&ord(id);
+  if(a==='day'){ctx.date=t.dataset.v;document.getElementById('gypDate').value='';root.querySelectorAll('.gyp-day').forEach(x=>x.classList.toggle('is-on',x===t));return}
+  if(a==='hour'){ctx.time=t.dataset.v;root.querySelectorAll('.gyp-hour').forEach(x=>x.classList.toggle('is-on',x===t));return}
+  if(a==='tpl'){const i=+t.dataset.v;ctx.tpl=i;document.getElementById('gypSmsText').value=TPL[i];root.querySelectorAll('.gyp-chip').forEach(x=>x.classList.toggle('is-on',x===t));return}
+  if(!o){hide();return}
+  if(a==='take'){take(o);return}
+  if(a==='menu'){menu(o);return}
+  if(a==='sms'){smsSheet(o);return}
+  if(a==='release'){release(o,'Buyurtma umumiy ro‘yxatga qaytdi');return}
+  if(a==='unassign'){if(await gynConfirm((gypOwner(o)?.name||'Haydovchi')+' belgilagan buyurtma bo‘shatilsinmi? Keyin uni istalgan haydovchi oladi.','Haydovchini olib tashlash'))release(o,'Haydovchi olib tashlandi');return}
+  if(a==='later'){laterSheet(o);return}
+  if(a==='later-save'){const dv=document.getElementById('gypDate')?.value||ctx.date;if(!validDate(dv)||dv<dateKey()){notify('Bugun yoki kelajakdagi sanani tanlang','error');return}
+   const pl={date:dv,time:document.getElementById('gypDate').value?'':ctx.time};
+   save(o,()=>{o.pickupLater=pl;o.driverReactions=[];o.driver='';try{registerEvent('pickup_postponed',o,{date:dv,time:pl.time})}catch(_e){}},'Buyurtma ko‘chirildi: '+gypLaterText(pl));gypTab='later';render();return}
+  if(a==='sms-send'){const text=document.getElementById('gypSmsText').value.trim();if(!text)return;const num=String(o.phone||'').replace(/[^+\d]/g,'');
+   save(o,()=>{o.pickupSms={count:(Number(o.pickupSms?.count)||0)+1,lastAt:Date.now()}},null);
+   if(num&&!String(o.phone).includes('*'))location.href='sms:'+num+'?body='+encodeURIComponent(text);else notify('To‘liq telefon raqami kerak','error');return}
+  if(a==='edit'){hide();openModal('pickupEdit',o.id);return}
+  if(a==='del'){hide();openModal('delete',o.id);return}
+  if(a==='cancel'){hide();if(await gynConfirm(`${o.address} buyurtmasi bekor qilinsinmi?`,'Buyurtmani bekor qilish'))deleteOrderWithUndo(o.id);return}
+ },true);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&root.classList.contains('is-open'))hide()});
 })();
 
 })();
